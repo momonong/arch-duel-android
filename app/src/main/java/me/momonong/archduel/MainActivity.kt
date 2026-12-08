@@ -1,0 +1,157 @@
+package me.momonong.archduel
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.map
+import me.momonong.archduel.engine.Expedition
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.DKGRAY),
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.DKGRAY))
+        val fold = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this).map { layout ->
+            layout.displayFeatures.filterIsInstance<FoldingFeature>()
+                .firstOrNull { it.orientation == FoldingFeature.Orientation.VERTICAL }?.bounds
+        }
+        val progress = ProgressStore(this)
+        val book = CaseBook(this)
+        val tutorial = TutorialBook(this)
+        if (shouldAutoStartTutorial(tutorial.active, tutorial.seenBefore, book.hasSavedEntries() || progress.hasSavedProgress())) {
+            tutorial.start()
+        }
+        val restored = progress.load() ?: PlaySession().also {
+            Toast.makeText(this, "存檔無法讀取，已開啟新局。", Toast.LENGTH_LONG).show()
+        }
+        val restoredRoute = progress.loadRoute() ?: Expedition.start().also {
+            Toast.makeText(this, "遠征路線受損，已回到基地。", Toast.LENGTH_LONG).show()
+        }
+        val legacyExpedition = progress.inExpedition()
+        val hasLegacyDuel = progress.hasDuelSave()
+        val updates: UpdateViewModel by viewModels()
+        setContent {
+            val hinge by fold.collectAsStateWithLifecycle(initialValue = null)
+            var session by remember { mutableStateOf(restored) }
+            var route by remember { mutableStateOf(restoredRoute) }
+            val screenState = rememberSaveableStateHolder()
+            val navigation = ChapterNavigation.restore(book["screen"], book["recentMode"], legacyExpedition, hasLegacyDuel)
+            val open: (ChapterScreen) -> Unit = { destination ->
+                val next = navigation.open(destination)
+                book.putAll("screen" to next.screen.id, "recentMode" to next.recent?.id.orEmpty())
+                if (destination == ChapterScreen.DUEL || destination == ChapterScreen.EXPEDITION) {
+                    progress.selectExpedition(destination == ChapterScreen.EXPEDITION)
+                }
+            }
+            BackHandler(enabled = tutorial.active || navigation.screen != ChapterScreen.LOBBY) {
+                when {
+                    !tutorial.active -> open(ChapterScreen.LOBBY)
+                    tutorial.step > 1 -> tutorial.previous()
+                    else -> tutorial.skip()
+                }
+            }
+            val vibration = book["settings.vibration"] != "off"
+            val deviceHaptics = LocalHapticFeedback.current
+            val haptics = if (vibration) deviceHaptics else SilentHaptics
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                ArchDuelTheme {
+                    GameFrame(hinge, modeControl = {
+                        if (!tutorial.active && navigation.screen != ChapterScreen.LOBBY) {
+                            TextButton(onClick = { open(ChapterScreen.LOBBY) }) { Text("章節") }
+                        }
+                    }, updateControl = {
+                        UpdateControl(updates, vibration,
+                            setVibration = { book.put("settings.vibration", if (it) "on" else "off") },
+                            highlightSettings = tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
+                            onSettingsOpened = tutorial::markSettingsSeen,
+                            replayTutorial = tutorial::start)
+                    }) { split ->
+                        if (tutorial.active) {
+                            TutorialScreen(split, tutorial, onExit = {},
+                                openMain = { open(ChapterScreen.BASELINE) }, openMarket = { open(ChapterScreen.MARKET) })
+                        } else screenState.SaveableStateProvider(navigation.screen.id) {
+                            when (navigation.screen) {
+                                ChapterScreen.BASELINE -> DataChapter(split, book) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.MOE -> MoeChapter(split, book) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.MARKET -> MarketChapter(split, book) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.KV, ChapterScreen.FRICTION -> FieldChapter(navigation.screen.id, split, book) {
+                                    open(ChapterScreen.LOBBY)
+                                }
+                                ChapterScreen.EXPEDITION -> ExpeditionScreen(route, split) { next ->
+                                    progress.saveRoute(next)
+                                    route = next
+                                }
+                                ChapterScreen.DUEL -> BattleScreen(session, split) { next ->
+                                    progress.save(next)
+                                    session = next
+                                }
+                                ChapterScreen.LOBBY -> ChapterDirectory(split, book, navigation.recent,
+                                    progress.hasDuelSave(), route.trail.isNotEmpty(), open, tutorial::start)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun shouldAutoStartTutorial(active: Boolean, seenBefore: Boolean, hasProfile: Boolean): Boolean =
+    !active && !seenBefore && !hasProfile
+
+private object SilentHaptics : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
+
+internal enum class ChapterScreen(val id: String, val title: String) {
+    LOBBY("cases", "章節大廳"),
+    BASELINE("baseline", "資料、降維與 Baseline"),
+    MOE("moe", "MoE 專家佇列"),
+    KV("kv", "KV Cache 容量戰"),
+    MARKET("market", "K 線賣壓"),
+    FRICTION("friction", "換手成本戰"),
+    DUEL("duel", "防守對戰"),
+    EXPEDITION("expedition", "事件遠征");
+
+    companion object {
+        fun fromId(id: String) = entries.firstOrNull { it.id == id }
+    }
+}
+
+internal data class ChapterNavigation(val screen: ChapterScreen, val recent: ChapterScreen?) {
+    fun open(destination: ChapterScreen) = ChapterNavigation(
+        destination, destination.takeUnless { it == ChapterScreen.LOBBY } ?: recent,
+    )
+
+    companion object {
+        fun restore(screenId: String, recentId: String, inExpedition: Boolean, hasDuelSave: Boolean): ChapterNavigation {
+            val legacy = when {
+                inExpedition -> ChapterScreen.EXPEDITION
+                hasDuelSave -> ChapterScreen.DUEL
+                else -> null
+            }
+            val recent = ChapterScreen.fromId(recentId)?.takeUnless { it == ChapterScreen.LOBBY } ?: legacy
+            val screen = ChapterScreen.fromId(screenId) ?: recent ?: ChapterScreen.LOBBY
+            return ChapterNavigation(screen, screen.takeUnless { it == ChapterScreen.LOBBY } ?: recent)
+        }
+    }
+}
