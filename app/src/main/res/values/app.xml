@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ArchDuel</string>
+    <style name="Theme.ArchDuel" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4E8CC</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#126754</item>
+    </style>
+</resources>

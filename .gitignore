@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.apk
+*.aab
+*.apks
+*.jarsigner
+*.p12
+*.pem
+.env
+.env.*
+gradle/wrapper/gradle-wrapper.jar
