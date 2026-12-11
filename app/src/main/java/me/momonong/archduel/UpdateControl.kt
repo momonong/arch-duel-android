@@ -1,6 +1,12 @@
 package me.momonong.archduel
 
+import android.content.Intent
 import android.app.Application
+import android.net.Uri
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.input.pointer.pointerInput
+import me.momonong.archduel.updater.WebsiteAccessRequired
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +41,7 @@ internal sealed interface UpdateState {
     data object Checking : UpdateState
     data object ChannelOff : UpdateState
     data object Current : UpdateState
+    data class WebsiteLogin(val status: Int) : UpdateState
     data class Found(val release: Release) : UpdateState
     data class Fetching(val release: Release) : UpdateState
     data class Ready(val file: File, val version: String) : UpdateState
@@ -71,6 +78,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.IO) { work() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (auth: WebsiteAccessRequired) {
+                UpdateState.WebsiteLogin(auth.status)
             } catch (failure: Exception) {
                 UpdateState.Error(failure.localizedMessage ?: "無法讀取更新資料")
             }
@@ -80,11 +89,12 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
 @Composable
 internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibration: (Boolean) -> Unit,
-    highlightSettings: Boolean, onSettingsOpened: () -> Unit, replayTutorial: () -> Unit) {
+    highlightSettings: Boolean, onSettingsOpened: () -> Unit, startDrill: () -> Unit, replayTutorial: () -> Unit) {
     val state = model.state
     val ctx = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
     var installNote by rememberSaveable { mutableStateOf<String?>(null) }
+    var browserUnavailable by rememberSaveable { mutableStateOf(false) }
     fun openInstaller() {
         val ready = model.state as? UpdateState.Ready ?: return
         try {
@@ -109,7 +119,7 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
             )) {
             Icon(painterResource(R.drawable.ic_settings), contentDescription = "設定")
         }
-        DropdownMenu(open, { open = false }, modifier = Modifier.width(264.dp), containerColor = PanelRaised) {
+        DropdownMenu(open, { open = false }, modifier = Modifier.width(264.dp).pointerInput(Unit) { detectTapGestures { open = false } }, containerColor = PanelRaised) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("設定", color = Paper, style = MaterialTheme.typography.titleLarge)
@@ -119,8 +129,11 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                     Text("操作震動", Modifier.weight(1f), color = Paper)
                     Switch(checked = vibration, onCheckedChange = null)
                 }
-                OutlinedButton(onClick = { open = false; replayTutorial() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("重新播放遊玩教學")
+                OutlinedButton(onClick = { open = false; startDrill() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("第 0 關・新手帶跑")
+                }
+                TextButton(onClick = { open = false; replayTutorial() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("進階操作教學")
                 }
                 HorizontalDivider(color = Line)
                 Text("版本更新", color = Paper, style = MaterialTheme.typography.titleMedium)
@@ -131,6 +144,7 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                     UpdateState.Checking -> "正在檢查更新…"
                     UpdateState.ChannelOff -> "更新通道尚未啟用，可繼續離線遊玩。"
                     UpdateState.Current -> "目前已是最新版本。"
+                    is UpdateState.WebsiteLogin -> if (state.status == 401) "下載站需要登入。請在瀏覽器登入後，點下載頁上的 APK 更新。" else "下載站拒絕存取。請用有權限的帳號開啟下載頁。"
                     is UpdateState.Found -> "發現新版本 ${state.release.version.name}。"
                     is UpdateState.Fetching -> "正在下載並驗證 ${state.release.version.name}…"
                     is UpdateState.Ready -> installNote ?: "${state.version} 已驗證，可交由 Android 安裝。"
@@ -155,10 +169,21 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                         }) { Text("安裝更新") }
                         TextButton(onClick = { installNote = null; model.check() }) { Text("重新檢查") }
                     }
+                    is UpdateState.WebsiteLogin -> {
+                        Button(onClick = {
+                            browserUnavailable = try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WebsiteAccessRequired.DOWNLOAD_PAGE)))
+                                false
+                            } catch (_: ActivityNotFoundException) { true }
+                              catch (_: SecurityException) { true }
+                        }) { Text("開啟登入下載頁") }
+                        if (browserUnavailable) SelectionContainer {
+                            Text("請複製網址並用瀏覽器開啟 " + WebsiteAccessRequired.DOWNLOAD_PAGE)
+                        }
+                    }
                     is UpdateState.Error -> TextButton(onClick = model::check) { Text("重試檢查") }
                     else -> Unit
                 }
-                TextButton(onClick = { open = false }, modifier = Modifier.align(Alignment.End)) { Text("關閉設定") }
             }
         }
     }

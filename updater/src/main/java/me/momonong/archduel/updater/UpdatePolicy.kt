@@ -44,3 +44,18 @@ internal fun copyVerified(input: InputStream, output: OutputStream, expected: St
     val actual = digest.digest().joinToString("") { "%02x".format(it) }
     if (!actual.equals(expected, ignoreCase = true)) throw IOException("APK 雜湊不符，請重新檢查更新")
 }
+
+/** Only the official feed has a known interactive download page. Never use a URL from an error body. */
+class WebsiteAccessRequired(val status: Int) : IOException() {
+    companion object {
+        const val DOWNLOAD_PAGE = "https://momonong.me/archduel/"
+    }
+}
+
+internal fun requireUpdateResponse(status: Int, feed: String) {
+    if (status == 200) return
+    if (status in setOf(401, 403) && feed == WebsiteAccessRequired.DOWNLOAD_PAGE + "version.json") {
+        throw WebsiteAccessRequired(status)
+    }
+    throw IOException("更新來源回應 HTTP $status")
+}

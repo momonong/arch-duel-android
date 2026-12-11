@@ -90,7 +90,7 @@ class Updater(context: Context, private val feedUrl: String) {
             connection.connectTimeout = 8_000
             connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false
-            if (connection.responseCode != 200) throw IOException("更新來源回應 HTTP ${connection.responseCode}")
+            requireUpdateResponse(connection.responseCode, feedUrl)
             return connection.inputStream.use(consume)
         } finally {
             connection.disconnect()

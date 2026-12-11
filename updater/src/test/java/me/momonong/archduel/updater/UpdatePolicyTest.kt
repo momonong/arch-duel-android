@@ -15,6 +15,18 @@ class UpdatePolicyTest {
         }
     }
 
+    @Test fun protectedOfficialFeedOrApkOpensKnownLoginPage() {
+        requireUpdateResponse(200, feed.toString())
+        for (code in listOf(401, 403)) {
+            val failure = assertThrows(WebsiteAccessRequired::class.java) { requireUpdateResponse(code, feed.toString()) }
+            assertEquals(code, failure.status)
+        }
+        for ((status, url) in listOf(503 to feed.toString(), 401 to "https://example.org/feed")) {
+            val failure = assertThrows(java.io.IOException::class.java) { requireUpdateResponse(status, url) }
+            assertFalse(failure is WebsiteAccessRequired)
+        }
+    }
+
     @Test fun streamingVerifierChecksExpectedDigestAndSizeLimit() {
         val body = "abc".toByteArray()
         val hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

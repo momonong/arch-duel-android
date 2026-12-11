@@ -41,6 +41,15 @@ class ChapterNavigationTest {
         assertEquals(ChapterScreen.EXPEDITION, active.recent)
     }
 
+    @Test fun towerReopensWithoutReplacingCampaignShortcut() {
+        val lobby = ChapterNavigation(ChapterScreen.LOBBY, ChapterScreen.BASELINE)
+        val tower = lobby.open(ChapterScreen.TOWER)
+        assertEquals(ChapterScreen.BASELINE, tower.recent)
+        val resumed = ChapterNavigation.restore("tower", "baseline", false, false)
+        assertEquals(tower, resumed)
+        assertEquals(lobby, resumed.open(ChapterScreen.LOBBY))
+    }
+
     @Test fun fieldChaptersHaveSeparatePersistentRoutes() {
         val kv = ChapterNavigation.restore("kv", "", false, false)
         val friction = kv.open(ChapterScreen.FRICTION).open(ChapterScreen.LOBBY)

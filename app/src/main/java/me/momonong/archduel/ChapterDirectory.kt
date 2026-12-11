@@ -86,7 +86,7 @@ private val WorldRegion.badge: String get() = when (this) {
 
 @Composable
 internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: ChapterScreen?,
-    hasDuelSave: Boolean, hasRouteSave: Boolean, open: (ChapterScreen) -> Unit, startTutorial: () -> Unit) {
+    hasDuelSave: Boolean, hasRouteSave: Boolean, open: (ChapterScreen) -> Unit, startDrill: () -> Unit) {
     var showingMap by rememberSaveable { mutableStateOf(false) }
     var regionName by rememberSaveable { mutableStateOf(WorldRegion.CAMP.name) }
     var mainStop by rememberSaveable { mutableStateOf(mainChapters.first().id()) }
@@ -135,7 +135,8 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
     }
     val stages: @Composable (Modifier) -> Unit = { pane ->
         Column(pane.verticalScroll(stagesScroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LobbyHero(region, recent, selectRegion, open, startTutorial)
+            LobbyHero(region, recent, selectRegion, open, startDrill)
+            TowerEntrance(book) { open(ChapterScreen.TOWER) }
             val availableStages = when (region) {
                 WorldRegion.CAMP -> mainStages
                 WorldRegion.MARKET -> marketStages
@@ -152,7 +153,10 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 CaseLibraryAccess(book)
             }
-            if (split == null) WorldRegionSelector(region, selectRegion)
+            if (split == null) {
+                WorldRegionSelector(region, selectRegion)
+                TowerEntrance(book) { open(ChapterScreen.TOWER) }
+            }
             if (region == WorldRegion.RUINS) {
                 DistrictHeader(region)
                 for (stage in sideStages) StageRow(stage, region.accent, status(stage), openStage)
@@ -184,7 +188,7 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
 
 @Composable
 private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (WorldRegion) -> Unit,
-    open: (ChapterScreen) -> Unit, startTutorial: () -> Unit) {
+    open: (ChapterScreen) -> Unit, startDrill: () -> Unit) {
     Surface(color = Panel, shape = CutCornerShape(topEnd = 18.dp, bottomStart = 12.dp),
         border = BorderStroke(1.dp, Line)) {
         Column(Modifier.fillMaxWidth()) {
@@ -211,7 +215,7 @@ private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (Worl
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    TextButton(onClick = startTutorial, modifier = Modifier.heightIn(min = 48.dp)) { Text("新手教學") }
+                    TextButton(onClick = startDrill, modifier = Modifier.heightIn(min = 48.dp)) { Text("第 0 關・新手帶跑") }
                 }
             }
         }

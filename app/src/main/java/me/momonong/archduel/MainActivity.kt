@@ -37,8 +37,9 @@ class MainActivity : ComponentActivity() {
         val progress = ProgressStore(this)
         val book = CaseBook(this)
         val tutorial = TutorialBook(this)
-        if (shouldAutoStartTutorial(tutorial.active, tutorial.seenBefore, book.hasSavedEntries() || progress.hasSavedProgress())) {
-            tutorial.start()
+        val drill = DrillBook(this)
+        if (shouldAutoStartTutorial(tutorial.active || drill.active, tutorial.seenBefore || drill.seen, book.hasSavedEntries() || progress.hasSavedProgress())) {
+            drill.enter()
         }
         val restored = progress.load() ?: PlaySession().also {
             Toast.makeText(this, "存檔無法讀取，已開啟新局。", Toast.LENGTH_LONG).show()
@@ -62,8 +63,9 @@ class MainActivity : ComponentActivity() {
                     progress.selectExpedition(destination == ChapterScreen.EXPEDITION)
                 }
             }
-            BackHandler(enabled = tutorial.active || navigation.screen != ChapterScreen.LOBBY) {
+            BackHandler(enabled = drill.active || tutorial.active || navigation.screen != ChapterScreen.LOBBY) {
                 when {
+                    drill.active -> drill.leave()
                     !tutorial.active -> open(ChapterScreen.LOBBY)
                     tutorial.step > 1 -> tutorial.previous()
                     else -> tutorial.skip()
@@ -75,21 +77,29 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 ArchDuelTheme {
                     GameFrame(hinge, modeControl = {
-                        if (!tutorial.active && navigation.screen != ChapterScreen.LOBBY) {
+                        if (!drill.active && !tutorial.active && navigation.screen != ChapterScreen.LOBBY) {
                             TextButton(onClick = { open(ChapterScreen.LOBBY) }) { Text("章節") }
                         }
                     }, updateControl = {
                         UpdateControl(updates, vibration,
                             setVibration = { book.put("settings.vibration", if (it) "on" else "off") },
-                            highlightSettings = tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
-                            onSettingsOpened = tutorial::markSettingsSeen,
-                            replayTutorial = tutorial::start)
+                            highlightSettings = !drill.active && tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
+                            onSettingsOpened = { if (!drill.active) tutorial.markSettingsSeen() },
+                            startDrill = drill::enter,
+                            replayTutorial = { if (drill.active) drill.leave(); tutorial.start() })
                     }) { split ->
-                        if (tutorial.active) {
+                        if (drill.active) {
+                            CampDrillScreen(split, drill, leave = drill::leave, finish = {
+                                drill.leave()
+                                if (tutorial.active) tutorial.skip()
+                                if (navigation.screen != ChapterScreen.LOBBY) open(ChapterScreen.LOBBY)
+                            })
+                        } else if (tutorial.active) {
                             TutorialScreen(split, tutorial, onExit = {},
                                 openMain = { open(ChapterScreen.BASELINE) }, openMarket = { open(ChapterScreen.MARKET) })
                         } else screenState.SaveableStateProvider(navigation.screen.id) {
                             when (navigation.screen) {
+                                ChapterScreen.TOWER -> TowerScreen(split, book) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.BASELINE -> DataChapter(split, book) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.MOE -> MoeChapter(split, book) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.MARKET -> MarketChapter(split, book) { open(ChapterScreen.LOBBY) }
@@ -105,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                     session = next
                                 }
                                 ChapterScreen.LOBBY -> ChapterDirectory(split, book, navigation.recent,
-                                    progress.hasDuelSave(), route.trail.isNotEmpty(), open, tutorial::start)
+                                    progress.hasDuelSave(), route.trail.isNotEmpty(), open, drill::enter)
                             }
                         }
                     }
@@ -124,6 +134,7 @@ private object SilentHaptics : HapticFeedback {
 
 internal enum class ChapterScreen(val id: String, val title: String) {
     LOBBY("cases", "章節大廳"),
+    TOWER("tower", "演算法試煉塔"),
     BASELINE("baseline", "資料、降維與 Baseline"),
     MOE("moe", "MoE 專家佇列"),
     KV("kv", "KV Cache 容量戰"),
@@ -132,6 +143,8 @@ internal enum class ChapterScreen(val id: String, val title: String) {
     DUEL("duel", "防守對戰"),
     EXPEDITION("expedition", "事件遠征");
 
+    val isCampaign get() = this != LOBBY && this != TOWER
+
     companion object {
         fun fromId(id: String) = entries.firstOrNull { it.id == id }
     }
@@ -139,7 +152,7 @@ internal enum class ChapterScreen(val id: String, val title: String) {
 
 internal data class ChapterNavigation(val screen: ChapterScreen, val recent: ChapterScreen?) {
     fun open(destination: ChapterScreen) = ChapterNavigation(
-        destination, destination.takeUnless { it == ChapterScreen.LOBBY } ?: recent,
+        destination, destination.takeIf { it.isCampaign } ?: recent,
     )
 
     companion object {
@@ -149,9 +162,9 @@ internal data class ChapterNavigation(val screen: ChapterScreen, val recent: Cha
                 hasDuelSave -> ChapterScreen.DUEL
                 else -> null
             }
-            val recent = ChapterScreen.fromId(recentId)?.takeUnless { it == ChapterScreen.LOBBY } ?: legacy
+            val recent = ChapterScreen.fromId(recentId)?.takeIf { it.isCampaign } ?: legacy
             val screen = ChapterScreen.fromId(screenId) ?: recent ?: ChapterScreen.LOBBY
-            return ChapterNavigation(screen, screen.takeUnless { it == ChapterScreen.LOBBY } ?: recent)
+            return ChapterNavigation(screen, screen.takeIf { it.isCampaign } ?: recent)
         }
     }
 }
