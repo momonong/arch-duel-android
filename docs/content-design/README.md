@@ -4,13 +4,13 @@
 
 本冊按 [CaseLibrary 關卡目錄](../../engine/src/main/java/me/momonong/archduel/engine/CaseLibrary.java) 排列。**◆** 代表本機程式已標為可玩的節次。既有關卡的加試、對話與跨章銜接仍屬設計提案。防守對戰與事件遠征另有自己的玩法，未計入 38 節。
 
-| 2026-12-07 進度 | 設計稿 | 程式已有入口 | 尚待接入 |
+| 0.8.0 進度 | 設計稿 | 程式已有入口 | 尚待接入 |
 |---|---:|---:|---:|
-| 主線 | 30/30 | 5 | 25 |
-| 賺錢副本 | 8/8 | 2 | 6 |
-| 合計 | 38/38 | 7 | 31 |
+| 主線 | 30/30 | 9 | 21 |
+| 賺錢副本 | 8/8 | 8 | 0 |
+| 合計 | 38/38 | 17 | 21 |
 
-第一章的三節共用同一個 Iris 場景。加上專家佇列、KV Cache、K 線賣壓、換手成本，現有七節對應五個場景。這份統計以本機關卡定義為準，手機安裝版本與實機試玩另行驗收。
+[演算法試煉塔](tower.md)另計 0F 引導與 1F、2F 共十題。第二章與市集新關採用下列設計的精簡回放，手算改成選擇判讀，帶關對話和進階加試以設計稿為準。
 
 ## 怎麼跑一局桌上測試
 
@@ -27,7 +27,7 @@
 | 章節設計稿 | 各節入口 | 本章送往下一站的東西 |
 |---|---|---|
 | [Ch.1 資料與 Baseline](ch01.md) · 3 | [1.1 抽查原始樣本◆](ch01.md#samples) · [1.2 特徵選擇與投影◆](ch01.md#reduction) · [1.3 盲測與錯例◆](ch01.md#baseline) | 欄位來源、可用時點與特徵護欄。換成影像後，檢查資訊在哪一層消失 |
-| [Ch.2 視覺骨幹](ch02.md) · 4 | [2.1 Feature Map](ch02.md#spatial) · [2.2 感受野](ch02.md#kernel) · [2.3 ResNet 與 U-Net](ch02.md#skip) · [2.4 Detection Head](ch02.md#detection) | M7 的兩個缺陷框與一段沒有框的事件。報告要忠於幀序和來源 |
+| [Ch.2 視覺骨幹](ch02.md) · 4 | [2.1 Feature Map◆](ch02.md#spatial) · [2.2 感受野◆](ch02.md#kernel) · [2.3 ResNet 與 U-Net◆](ch02.md#skip) · [2.4 Detection Head◆](ch02.md#detection) | M7 的兩個缺陷框與一段沒有框的事件。報告要忠於幀序和來源 |
 | [Ch.3 Transformer 與 LLM](ch03.md) · 5 | [3.1 RNN](ch03.md#rnn) · [3.2 Q、K、V 與 MHA](ch03.md#attention) · [3.3 Pre-LN 與 RMSNorm](ch03.md#norm) · [3.4 因果遮罩與 RoPE](ch03.md#causal) · [3.5 SwiGLU](ch03.md#swiglu) | 有順序的十二個 token 與 FFN 工單。接下來追蹤誰收到哪些工作 |
 | [Ch.4 MoE](ch04.md) · 2 | [4.1 專家佇列◆](ch04.md#moe) · [4.2 常駐與跨節點通訊](ch04.md#expert-residency) | 兩卡配置與圖文前處理餘額。讓同批次的品質和等待時間一起交接 |
 | [Ch.5 VLM 與多模態](ch05.md) · 3 | [5.1 ViT 與 CLIP](ch05.md#patch) · [5.2 投影與 Q-Former](ch05.md#bridge) · [5.3 影像 token](ch05.md#image-tokens) | 視覺證據及完整上下文長度。保住小缺陷後，還得負擔它的快取成本 |
@@ -39,9 +39,9 @@
 
 | 章節設計稿 | 各節入口 | 盤面上最容易忽略的問題 |
 |---|---|---|
-| [M1 盤面與籌碼](market01.md) · 3 | [M1.1 K 線與賣壓◆](market01.md#market) · [M1.2 超買、超賣與震盪](market01.md#oscillation) · [M1.3 三大法人](market01.md#institution) | 收高那天誰主動成交？同一個 RSI 放進跌勢和區間會怎樣？淨買由誰貢獻？ |
-| [M2 基本面與消息面](market02.md) · 2 | [M2.1 營收、毛利、估值](market02.md#valuation) · [M2.2 利多出盡與利空鈍化](market02.md#news-impact) | 營收多賺的部分去了哪裡？公告相對於哪一份事前預期？ |
-| [M3 量化與風控](market03.md) · 3 | [M3.1 換手成本◆](market03.md#friction) · [M3.2 回測偏誤](market03.md#backtest) · [M3.3 回撤與裝備](market03.md#drawdown) | 多做一筆的淨貢獻是多少？當時拿得到訊號嗎？中途何時必須縮倉？ |
+| [M1 盤面與籌碼](market01.md) · 3 | [M1.1 K 線與賣壓◆](market01.md#market) · [M1.2 超買、超賣與震盪◆](market01.md#oscillation) · [M1.3 三大法人◆](market01.md#institution) | 收高那天誰主動成交？同一個 RSI 放進跌勢和區間會怎樣？淨買由誰貢獻？ |
+| [M2 基本面與消息面](market02.md) · 2 | [M2.1 營收、毛利、估值◆](market02.md#valuation) · [M2.2 利多出盡與利空鈍化◆](market02.md#news-impact) | 營收多賺的部分去了哪裡？公告相對於哪一份事前預期？ |
+| [M3 量化與風控](market03.md) · 3 | [M3.1 換手成本◆](market03.md#friction) · [M3.2 回測偏誤◆](market03.md#backtest) · [M3.3 回撤與裝備◆](market03.md#drawdown) | 多做一筆的淨貢獻是多少？當時拿得到訊號嗎？中途何時必須縮倉？ |
 
 ## 三條跨章驗收路線
 

@@ -47,22 +47,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.momonong.archduel.engine.CaseLibrary
+import me.momonong.archduel.engine.Mission
 
 private data class Stage(val number: String, val screen: ChapterScreen, val focus: String,
     val lessonId: String = screen.id, val title: String = screen.title)
 
 private data class StageProgress(val label: String, val available: Boolean = true)
 
+private fun missionStage(mission: Mission) =
+    Stage(mission.code, requireNotNull(ChapterScreen.fromId(mission.id)), mission.topic)
+
 private val mainStages = listOf(
     Stage("1.1", ChapterScreen.BASELINE, "欄位、缺漏與分布", "samples", CaseLibrary.lesson("samples").title()),
     Stage("1.2", ChapterScreen.BASELINE, "特徵篩選與投影", "reduction", CaseLibrary.lesson("reduction").title()),
     Stage("1.3", ChapterScreen.BASELINE, "統計基線與保留集", "baseline", CaseLibrary.lesson("baseline").title()),
+    missionStage(Mission.SPATIAL),
+    missionStage(Mission.KERNEL),
+    missionStage(Mission.SKIP),
+    missionStage(Mission.DETECTION),
     Stage("4.1", ChapterScreen.MOE, "路由偏斜、專家佇列"),
     Stage("6.2", ChapterScreen.KV, "上下文長度、顯存容量"),
 )
 private val marketStages = listOf(
-    Stage("1.1", ChapterScreen.MARKET, "K 線、收盤賣壓"),
-    Stage("3.1", ChapterScreen.FRICTION, "換手、滑價與交易成本"),
+    Stage("M1.1", ChapterScreen.MARKET, "K 線、收盤賣壓"),
+    missionStage(Mission.OSCILLATION),
+    missionStage(Mission.INSTITUTION),
+    missionStage(Mission.VALUATION),
+    missionStage(Mission.NEWS),
+    Stage("M3.1", ChapterScreen.FRICTION, "換手、滑價與交易成本"),
+    missionStage(Mission.BACKTEST),
+    missionStage(Mission.DRAWDOWN),
 )
 private val sideStages = listOf(
     Stage("1", ChapterScreen.DUEL, "模型與風控的回合攻防"),
@@ -88,7 +102,9 @@ private val WorldRegion.badge: String get() = when (this) {
 internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: ChapterScreen?,
     hasDuelSave: Boolean, hasRouteSave: Boolean, open: (ChapterScreen) -> Unit, startDrill: () -> Unit) {
     var showingMap by rememberSaveable { mutableStateOf(false) }
-    var regionName by rememberSaveable { mutableStateOf(WorldRegion.CAMP.name) }
+    var regionName by rememberSaveable {
+        mutableStateOf(if (marketStages.any { it.screen == recent }) WorldRegion.MARKET.name else WorldRegion.CAMP.name)
+    }
     var mainStop by rememberSaveable { mutableStateOf(mainChapters.first().id()) }
     var marketStop by rememberSaveable { mutableStateOf(marketChapters.first().id()) }
     val region = WorldRegion.entries.firstOrNull { it.name == regionName } ?: WorldRegion.CAMP
@@ -143,6 +159,10 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
                 WorldRegion.RUINS -> sideStages
             }
             DistrictHeader(region)
+            if (region != WorldRegion.RUINS) {
+                val completed = availableStages.count { status(it).label in listOf("已通關", "已完成", "已結算") }
+                Text("本區進度　$completed / ${availableStages.size}", color = region.accent, fontWeight = FontWeight.Bold)
+            }
             for (stage in availableStages) StageRow(stage, region.accent, status(stage), openStage)
         }
     }
@@ -171,7 +191,7 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!showingMap, { showingMap = false }, { Text("選擇舞台") }, Modifier.weight(1f).heightIn(min = 48.dp))
+                FilterChip(!showingMap, { if (!showingMap) scope.launch { stagesScroll.animateScrollTo(0) }; showingMap = false }, { Text("選擇舞台") }, Modifier.weight(1f).heightIn(min = 48.dp))
                 FilterChip(showingMap, { showingMap = true }, { Text("章節地圖") }, Modifier.weight(1f).heightIn(min = 48.dp))
             }
             val body = Modifier.weight(1f).fillMaxWidth()
@@ -206,7 +226,7 @@ private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (Worl
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (recent != null) {
-                        val accent = if (recent == ChapterScreen.MARKET || recent == ChapterScreen.FRICTION) Amber else Mint
+                        val accent = if (recent == ChapterScreen.MARKET || recent == ChapterScreen.FRICTION || Mission.find(recent.id)?.market() == true) Amber else Mint
                         Button(onClick = { open(recent) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Panel)) {

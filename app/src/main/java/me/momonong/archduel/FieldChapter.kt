@@ -27,13 +27,13 @@ import androidx.compose.ui.unit.dp
 import me.momonong.archduel.engine.FieldMission
 
 @Composable
-internal fun FieldChapter(id: String, split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+internal fun FieldChapter(id: String, split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val brief = if (id == "kv") MissionBrief.CACHE else MissionBrief.COST
-    BriefedMission(brief, split, book) { FieldChapterPlay(id, split, book, exit) }
+    BriefedMission(brief, split, book) { FieldChapterPlay(id, split, book, advance, exit) }
 }
 
 @Composable
-private fun FieldChapterPlay(id: String, split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+private fun FieldChapterPlay(id: String, split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val mission = FieldMission.entries.first { it.id == id }
     val kv = mission == FieldMission.KV
     val accent = if (kv) Mint else Amber
@@ -94,6 +94,7 @@ private fun FieldChapterPlay(id: String, split: PaneSplit?, book: CaseBook, exit
                     if (kv && result.cleared()) Text("已取得批次檢核模組 · 可在換手成本戰掛載", color = Mint)
                 }
             }
+            if (!kv && result.cleared()) TowerAction("下一站・倒流的獲利", advance)
         }
         Text(cite?.let { "引用 · " + if (it == 0) mission.sourceA else mission.sourceB }
             ?: "先從偵察頁引用一段紀錄", color = accent, style = MaterialTheme.typography.labelMedium)
