@@ -12,12 +12,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,7 +64,7 @@ private val chartAmber = Color(0xFFFFCF93)
 private val chartText = Color(0xFFF3E6D2)
 
 @Composable
-internal fun MarketTape(tape: Tape, citation: String, scout: (String) -> Unit, cite: (String) -> Unit) {
+internal fun MarketTape(tape: Tape, scout: (String) -> Unit) {
     val focus = tape.focus()
     val move = focus.dayMoveBp()
     Surface(shape = MaterialTheme.shapes.large, color = MarketPanel, modifier = Modifier.fillMaxWidth(),
@@ -91,15 +88,6 @@ internal fun MarketTape(tape: Tape, citation: String, scout: (String) -> Unit, c
             CandleBoard(tape, scout)
             HorizontalDivider(color = MarketLine)
             ScoutedCandle(focus)
-            if (tape.canCite()) {
-                val cited = citation == focus.clueId()
-                Button(onClick = { cite(focus.clueId()) }, enabled = !cited,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MarketAmber, contentColor = MarketGround,
-                        disabledContainerColor = MarketRaised, disabledContentColor = MarketPaper)) {
-                    Text(if (cited) "已引用此日" else "引用此日作為出手依據")
-                }
-            }
         }
     }
 }

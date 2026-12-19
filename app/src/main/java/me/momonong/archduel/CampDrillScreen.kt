@@ -42,7 +42,7 @@ internal class DrillBook(context: Context) {
 }
 
 @Composable
-internal fun CampDrillScreen(split: PaneSplit?, book: DrillBook, leave: () -> Unit, finish: () -> Unit) {
+internal fun CampDrillScreen(split: PaneSplit?, book: DrillBook, leave: () -> Unit, finish: () -> Unit, begin: () -> Unit) {
     val step = book.step
     val before = CampDrill.simulate(false)
     val after = CampDrill.simulate(true)
@@ -86,7 +86,8 @@ internal fun CampDrillScreen(split: PaneSplit?, book: DrillBook, leave: () -> Un
             }
             CampDrill.REPORT -> {
                 BenchRecord("結算　${after.beats()} 拍完成", after)
-                CaseBlock("進正式關卡時", "先讀任務的達標條件，再引用能解釋問題的線索。送出方案後，用結算數字檢查有沒有改善。")
+                CaseBlock("換你救一個 AI 模型", "剛才靠分桌紀錄發現塞車。這次模型在舊資料滿分，換一批卻只答對一半。先找一個可疑欄位，再實驗。")
+                Button(begin, Modifier.fillMaxWidth()) { Text("開始 AI 1.1・消失的準確率") }
                 Button(finish, Modifier.fillMaxWidth()) { Text("回章節大廳") }
                 OutlinedButton({ book.move(CampDrill.ORDER) }, Modifier.fillMaxWidth()) { Text("再練一次") }
             }

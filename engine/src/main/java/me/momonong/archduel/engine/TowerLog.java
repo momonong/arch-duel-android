@@ -19,6 +19,16 @@ public record TowerLog(int seed, int stars, int misses, boolean assisted, boolea
         return new TowerLog(seed, stars, Math.min(99999, misses + 1), true, predicted, left, right, code, false, bonus);
     }
 
+    public TowerLog markRemoved(java.util.List<Integer> marked) {
+        if (predicted) return this;
+        var input = TowerProblem.REMOVE.roll(seed);
+        if (marked.size() != new java.util.HashSet<>(marked).size()) return missed(false);
+        for (int i = 0; i < input.values().length; i++) {
+            if (marked.contains(i) != (input.values()[i] == input.target())) return missed(false);
+        }
+        return answer(TowerProblem.REMOVE, Integer.toString(input.values().length - marked.size()));
+    }
+
     public TowerLog answer(TowerProblem p, String guess) {
         if (predicted) return this;
         if (!TowerMachine.predict(p, p.roll(seed), guess)) return missed(false);

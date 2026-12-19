@@ -27,9 +27,9 @@ public final class CaseLibrary {
     }
     private static final List<Chapter> CHAPTERS = Collections.unmodifiableList(Arrays.asList(
         chapter("ch1", Track.SYSTEMS, "資料、降維與 Baseline",
-            new Lesson("samples", "抽查原始樣本", true, "", "baseline"),
-            new Lesson("reduction", "比較維度與降維", true, "", "baseline"),
-            new Lesson("baseline", "驗證 Baseline", true, DataCase.STARTER_PRESET.id())),
+            new Lesson("samples", "消失的準確率", true, "", "baseline"),
+            new Lesson("reduction", "只剩兩個插槽", true, "", "baseline"),
+            new Lesson("baseline", "新批次盲測", true, DataCase.STARTER_PRESET.id())),
         chapter("ch2", Track.SYSTEMS, "視覺骨幹與空間特徵",
             new Lesson("spatial", "Feature Map 的 H × W 與通道 C", true, ""),
             new Lesson("kernel", "3×3 堆疊、大核與感受野", true, ""),

@@ -58,9 +58,9 @@ private fun missionStage(mission: Mission) =
     Stage(mission.code, requireNotNull(ChapterScreen.fromId(mission.id)), mission.topic)
 
 private val mainStages = listOf(
-    Stage("1.1", ChapterScreen.BASELINE, "欄位、缺漏與分布", "samples", CaseLibrary.lesson("samples").title()),
-    Stage("1.2", ChapterScreen.BASELINE, "特徵篩選與投影", "reduction", CaseLibrary.lesson("reduction").title()),
-    Stage("1.3", ChapterScreen.BASELINE, "統計基線與保留集", "baseline", CaseLibrary.lesson("baseline").title()),
+    Stage("1.1", ChapterScreen.BASELINE, "找出上線後失效的線索", "samples", CaseLibrary.lesson("samples").title()),
+    Stage("1.2", ChapterScreen.BASELINE, "選出能用的量測", "reduction", CaseLibrary.lesson("reduction").title()),
+    Stage("1.3", ChapterScreen.BASELINE, "讓新批至少命中 10 朵", "baseline", CaseLibrary.lesson("baseline").title()),
     missionStage(Mission.SPATIAL),
     missionStage(Mission.KERNEL),
     missionStage(Mission.SKIP),
@@ -88,9 +88,9 @@ private val marketChapters = CaseLibrary.chapters().filter { it.track() == CaseL
 
 private val WorldRegion.accent: Color get() = if (this == WorldRegion.MARKET) Amber else Mint
 private val WorldRegion.board: String get() = when (this) {
-    WorldRegion.CAMP -> "主線討伐"
-    WorldRegion.MARKET -> "賺錢副本"
-    WorldRegion.RUINS -> "其他／實驗"
+    WorldRegion.CAMP -> "AI・修復模型與系統"
+    WorldRegion.MARKET -> "投資・練習決策與風控"
+    WorldRegion.RUINS -> "DSA・推理與面試"
 }
 private val WorldRegion.badge: String get() = when (this) {
     WorldRegion.CAMP -> "quest"
@@ -152,7 +152,6 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
     val stages: @Composable (Modifier) -> Unit = { pane ->
         Column(pane.verticalScroll(stagesScroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LobbyHero(region, recent, selectRegion, open, startDrill)
-            TowerEntrance(book) { open(ChapterScreen.TOWER) }
             val availableStages = when (region) {
                 WorldRegion.CAMP -> mainStages
                 WorldRegion.MARKET -> marketStages
@@ -162,6 +161,11 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
             if (region != WorldRegion.RUINS) {
                 val completed = availableStages.count { status(it).label in listOf("已通關", "已完成", "已結算") }
                 Text("本區進度　$completed / ${availableStages.size}", color = region.accent, fontWeight = FontWeight.Bold)
+            }
+            if (region == WorldRegion.RUINS) {
+                TowerEntrance(book) { open(ChapterScreen.TOWER) }
+                Text("0F 從找鑰匙開始。1F、2F 先解題，再用兩步指令教守衛怎麼做。", color = Muted)
+                Text("額外玩法・獨立存檔", color = Muted, style = MaterialTheme.typography.labelLarge)
             }
             for (stage in availableStages) StageRow(stage, region.accent, status(stage), openStage)
         }
@@ -175,9 +179,10 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
             }
             if (split == null) {
                 WorldRegionSelector(region, selectRegion)
-                TowerEntrance(book) { open(ChapterScreen.TOWER) }
             }
             if (region == WorldRegion.RUINS) {
+                TowerEntrance(book) { open(ChapterScreen.TOWER) }
+                Text("額外玩法・獨立存檔", color = Muted)
                 DistrictHeader(region)
                 for (stage in sideStages) StageRow(stage, region.accent, status(stage), openStage)
             } else {
@@ -212,7 +217,7 @@ private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (Worl
     Surface(color = Panel, shape = CutCornerShape(topEnd = 18.dp, bottomStart = 12.dp),
         border = BorderStroke(1.dp, Line)) {
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(162.dp)) {
+            Box(Modifier.fillMaxWidth().height(108.dp)) {
                 WorldPanorama(Modifier.matchParentSize())
                 Surface(Modifier.padding(10.dp).align(Alignment.TopStart),
                     color = Panel, shape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)) {
@@ -225,15 +230,33 @@ private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (Worl
                 WorldRegionSelector(region, select)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (recent != null) {
-                        val accent = if (recent == ChapterScreen.MARKET || recent == ChapterScreen.FRICTION || Mission.find(recent.id)?.market() == true) Amber else Mint
-                        Button(onClick = { open(recent) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    val local = recent?.takeIf { item ->
+                        when (region) {
+                            WorldRegion.CAMP -> mainStages.any { it.screen == item }
+                            WorldRegion.MARKET -> marketStages.any { it.screen == item }
+                            WorldRegion.RUINS -> false
+                        }
+                    }
+                    if (local != null) {
+                        val accent = region.accent
+                        Button(onClick = { open(local) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Panel)) {
-                            Text("繼續 ${recent.title}")
+                            Text("繼續 ${local.title}")
                         }
                     } else {
-                        Spacer(Modifier.weight(1f))
+                        val first = when (region) {
+                            WorldRegion.CAMP -> ChapterScreen.BASELINE
+                            WorldRegion.MARKET -> ChapterScreen.MARKET
+                            WorldRegion.RUINS -> ChapterScreen.TOWER
+                        }
+                        Button({ open(first) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(when (region) {
+                                WorldRegion.CAMP -> "開始 AI 任務"
+                                WorldRegion.MARKET -> "開始投資任務"
+                                WorldRegion.RUINS -> "進入試煉塔"
+                            })
+                        }
                     }
                     TextButton(onClick = startDrill, modifier = Modifier.heightIn(min = 48.dp)) { Text("第 0 關・新手帶跑") }
                 }

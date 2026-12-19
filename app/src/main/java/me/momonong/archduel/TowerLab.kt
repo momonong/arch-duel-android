@@ -3,28 +3,21 @@ package me.momonong.archduel
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import me.momonong.archduel.engine.Counterexample
 import me.momonong.archduel.engine.TowerProblem
+import me.momonong.archduel.engine.TowerPlan
 import me.momonong.archduel.engine.TowerMachine
 import me.momonong.archduel.engine.TowerLog
 import kotlin.random.Random
@@ -34,7 +27,8 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
                       move: (String) -> Unit, save: (TowerLog) -> Unit) {
     val input = remember(p, log.seed()) { p.roll(log.seed()) }
     val feedback = rememberFeedback()
-    val focus = LocalFocusManager.current
+    val plan = remember(p) { TowerPlan.forRoom(p) }
+    var chosen by rememberSaveable(log.seed()) { mutableStateOf(listOf<Int>()) }
     var guess by rememberSaveable(log.seed()) { mutableStateOf("") }
     var wrong by rememberSaveable(log.seed()) { mutableStateOf(false) }
     var help by rememberSaveable(log.seed()) { mutableStateOf(false) }
@@ -52,28 +46,28 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
     }
     if (demo) {
         BackHandler { demo = false }
-        PythonTrace(split, p, 0, 0, listOf(p.checks().first()), 0, null, true) { demo = false }
+        StrategyTrace(split, p, 0, 0, listOf(p.checks().first()), 0, null, true) { demo = false }
         return
     }
     if (tracing && result != null) {
         BackHandler { tracing = false }
-        PythonTrace(split, p, log.left(), log.right(), listOf(input) + p.checks(),
+        StrategyTrace(split, p, log.left(), log.right(), listOf(input) + p.checks(),
             if (result.ok()) 0 else result.passed(), if (result.ok()) null else result.expected(), false) { tracing = false }
         return
     }
     val stage = when {
         log.cleared() -> "通關"
-        log.predicted() -> "組裝"
+        log.predicted() -> "策略"
         else -> "預測"
     }
     val left = log.left()
     val right = log.right()
     val active = if (slot == 0) left else right
-    val blocked = if (log.predicted()) left < 0 || right < 0 else guess.isBlank()
+    val need = if (p.boss()) 2 else if (p == TowerProblem.TOP) input.target() else 1
+    val blocked = if (log.predicted()) left < 0 || right < 0 else guess.isBlank() || p.list() && chosen.size != need
     val press: () -> Unit = {
-        focus.clearFocus()
         if (!log.predicted()) {
-            val update = log.answer(p, guess)
+            val update = if (p == TowerProblem.REMOVE) log.markRemoved(chosen) else log.answer(p, guess)
             wrong = !update.predicted()
             feedback(!wrong)
             save(update)
@@ -94,30 +88,43 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
                 style = MaterialTheme.typography.titleSmall, color = Mint, fontWeight = FontWeight.Bold)
             if (!log.cleared()) Text(p.prompt)
             if (!log.predicted()) {
-                Text(when {
-                    p.bool() -> "點選判斷結果"
-                    p.boss() -> "點兩格交出索引，或自行輸入"
-                    p == TowerProblem.TOP -> "點選書號，或自行輸入"
-                    p == TowerProblem.REMOVE || p == TowerProblem.TRADE -> "算出結果後，在下方輸入數字"
-                    else -> "點一格試填，或自行輸入"
-                },
-                    style = MaterialTheme.typography.labelLarge, color = Muted)
-                ArrayStrip(p, input) { i ->
-                    val value = if (p.boss() || p == TowerProblem.FIND || p == TowerProblem.BOOK) i else input.values()[i]
-                    guess = if (p.list() && guess.isNotBlank() && !guess.contains(',') &&
-                        (p.boss() || input.target() > 1)) "$guess,$value" else "$value"
+                Text(when (p) {
+                    TowerProblem.REMOVE -> "點掉要移走的礦石，確認剩下幾顆。"
+                    TowerProblem.TRADE -> "依序點買入和賣出日，或選擇不交易。"
+                    TowerProblem.TOP -> "點 $need 個不同書號。再點可取消。"
+                    TowerProblem.PAIRS, TowerProblem.HASH -> "點兩顆不同石頭。再點可取消。"
+                    TowerProblem.PEAK -> "點選最高的山。"
+                    TowerProblem.FIND, TowerProblem.BOOK -> "點選座位，找不到就選「沒有」。"
+                    else -> "看完資料再選答案。"
+                }, style = MaterialTheme.typography.labelLarge, color = Mint)
+                ArrayStrip(p, input, selected = chosen, pick = if (p.bool()) null else { i ->
+                    val a = input.values()
+                    chosen = when {
+                        i in chosen -> chosen - i
+                        p == TowerProblem.REMOVE -> chosen + i
+                        p == TowerProblem.TOP && chosen.any { a[it] == a[i] } -> chosen.filter { a[it] != a[i] }
+                        chosen.size >= need && p != TowerProblem.TRADE -> listOf(i)
+                        p == TowerProblem.TRADE && (chosen.size == 2 || i < (chosen.firstOrNull() ?: 0)) -> listOf(i)
+                        else -> chosen + i
+                    }
+                    guess = when (p) {
+                        TowerProblem.REMOVE -> (a.size - chosen.size).toString()
+                        TowerProblem.TRADE -> if (chosen.size == 2) (a[chosen.last()] - a[chosen.first()]).toString() else ""
+                        TowerProblem.TOP, TowerProblem.PEAK -> chosen.joinToString(",") { a[it].toString() }
+                        else -> chosen.joinToString(",")
+                    }
                     wrong = false
                     feedback(false)
-                }
-            } else if (result?.ok() != false) {
-                Text(input.label(p), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                })
+            } else if (!log.cleared() && result == null) {
+                Text("✓ 預測正確　現在教守衛處理任何輸入。", color = Mint)
+                Text(input.summary(p), style = MaterialTheme.typography.bodyMedium)
             }
             if (!log.cleared() && result == null) {
-                if (log.predicted()) Text("✓ 預測正確　補完 Python 函式的 A、B 兩格", color = Mint)
                 if (help) Lesson("守衛的示範", p.example + if (log.predicted()) "\n" + p.insight else "")
                 if (help || !log.predicted() && log.seed() == 0) {
                     OutlinedButton({ save(log.hint()); demo = true }, Modifier.fillMaxWidth()) {
-                        Text("讓守衛帶我逐行跑一次")
+                        Text("看守衛示範一次")
                     }
                 }
             }
@@ -127,24 +134,38 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
                     if (p.bool()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             for (v in listOf("True", "False")) {
-                                FilterChip(guess == v, { guess = v; wrong = false }, { Text(v) },
+                                FilterChip(guess == v, { guess = v; wrong = false }, { Text(p.verdictText(v)) },
                                     Modifier.weight(1f).heightIn(min = 48.dp))
                             }
                         }
                     } else {
-                        OutlinedTextField(guess, { guess = it.take(32); wrong = false },
-                            Modifier.fillMaxWidth(), singleLine = true, isError = wrong,
-                            label = { Text(if (p.list()) "答案用逗號隔開" else "預測回傳值") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            trailingIcon = { if (guess.isNotEmpty()) TextButton({ guess = ""; wrong = false }) { Text("清空") } })
+                        val answer = when {
+                            p == TowerProblem.REMOVE -> "移除 ${chosen.size} 顆，留下 ${input.values().size - chosen.size} 顆"
+                            p == TowerProblem.TRADE && chosen.size == 1 -> "已選第 ${chosen.first() + 1} 天，點後面的賣出日"
+                            p == TowerProblem.TRADE && chosen.size == 2 -> "第 ${chosen[0]+1} 天買 → 第 ${chosen[1]+1} 天賣　價差 $guess"
+                            p == TowerProblem.TRADE && guess == "0" -> "不交易，價差 0"
+                            guess.isBlank() -> "尚未選擇"
+                            p.boss() -> "座位 $guess　合計 ${chosen.sumOf { input.values()[it] }}"
+                            else -> "我的答案　$guess"
+                        }
+                        Text(answer, fontWeight = FontWeight.Bold, color = if (wrong) Coral else Mint)
+                        Row {
+                            if (p == TowerProblem.TRADE || p == TowerProblem.FIND || p == TowerProblem.BOOK)
+                                OutlinedButton({ chosen = emptyList(); guess = if (p == TowerProblem.TRADE) "0" else "-1"; wrong = false }) {
+                                    Text(if (p == TowerProblem.TRADE) "不交易" else "沒有・交 −1")
+                                }
+                            if (chosen.isNotEmpty() || guess.isNotEmpty())
+                                TextButton({ chosen = emptyList(); guess = ""; wrong = false }) { Text("重選") }
+                        }
                     }
-                    if (wrong) Lesson("再檢查一次・${p.skill}", p.example)
+                    if (wrong) Lesson("再檢查一次・${p.skill}", if (p == TowerProblem.REMOVE) "只移走數字等於目標的格子，一顆也不能漏。" else p.example)
                     if (!help && !wrong && log.seed() == 0) {
-                        Text("先算出這筆輸出，再拼出能通過其他輸入的程式。", color = Muted)
+                        Text("先解眼前這題，再設計能適用於其他情況的策略。", color = Muted)
                     }
                 }
                 log.cleared() && result != null -> {
                     Lesson("最佳 " + "★".repeat(log.stars()) + "　${result.total()} 組通過", p.insight + "\n" + p.cost)
+                    Lesson("用在哪裡", TowerPlan.application(p))
                     OutlinedButton({ lab = true }, Modifier.fillMaxWidth()) {
                         Text(if (book["tower.break.${p.id}"].isEmpty()) "進階挑戰・自己造反例" else "已找到反例・挑戰更短輸入")
                     }
@@ -159,30 +180,33 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
                             Column(Modifier.fillMaxWidth().padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                                 Text(if (result.passed() == 0) "範例失敗" else "隱藏測資 ${result.passed()} 失敗",
                                     color = Coral, fontWeight = FontWeight.Bold)
-                                Text(result.input().label(p))
-                                Text("預期 ${result.expected()}\n實得 ${result.run().display()}", color = Paper)
+                                Text(result.input().summary(p))
+                                Text("預期 ${p.verdictText(result.expected())}\n實得 ${p.verdictText(result.run().display())}", color = Paper)
                                 Text("回查・${p.skill}\n${p.insight}", color = Amber)
                             }
                         }
                     }
-                    CodePanel(p, left, right, -1)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(2) { i ->
-                            val chosen = if (i == 0) left else right
-                            FilterChip(slot == i, { slot = i }, { Text((if (i == 0) "A" else "B") +
-                                if (chosen >= 0) "　已填" else "　待填") }, Modifier.weight(1f).heightIn(min = 48.dp))
+                    if (result == null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(2) { i ->
+                                val value = if (i == 0) left else right
+                                FilterChip(slot == i, { slot = i }, { Text("第 ${i + 1} 步" + if (value >= 0) "　✓" else "　待選") },
+                                    Modifier.weight(1f).heightIn(min = 48.dp))
+                            }
+                        }
+                        val choice = plan.choice(slot)
+                        Text(choice.question, fontWeight = FontWeight.Bold)
+                        val order = remember(p, log.seed(), slot) { (0..2).shuffled(Random(p.ordinal * 101 + log.seed() * 19 + slot)) }
+                        order.forEach { idx ->
+                            CaseChoice(choice.at(idx), idx == active) {
+                                save(log.choose(slot, idx))
+                                feedback(false)
+                                if (slot == 0 && right < 0) slot = 1
+                                else if (slot == 1 && left < 0) slot = 0
+                            }
                         }
                     }
-                    val order = remember(p, log.seed(), slot) { (0..2).shuffled(Random(p.ordinal * 101 + log.seed() * 19 + slot)) }
-                    order.forEach { idx ->
-                        CaseChoice(p.option(slot, idx), idx == active) {
-                            save(log.choose(slot, idx))
-                            feedback(false)
-                            if (slot == 0 && right < 0) slot = 1
-                            else if (slot == 1 && left < 0) slot = 0
-                        }
-                    }
-                    Text("離線模擬片段，送出後可逐行追蹤。", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    RulePath(p, left, right)
                 }
             }
         }, footer = {
@@ -201,9 +225,18 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
                         Text(if (next != null) "前往 ${next.id}" else "回塔圖")
                     }
                 } else if (result != null) {
-                    Button({ save(log.choose(slot, active)) }, Modifier.weight(1f).heightIn(min = 50.dp)) { Text("修改程式") }
+                    Button({
+                        slot = TowerPlan.retrySlot(p, log)
+                        save(log.choose(slot, if (slot == 0) left else right))
+                    }, Modifier.weight(1f).heightIn(min = 50.dp)) { Text("修改策略") }
                 } else Button(press, Modifier.weight(1f).heightIn(min = 50.dp), enabled = !blocked) {
-                    Text(if (log.predicted()) "送出・驗證全部測資" else "確認輸出")
+                    Text(when {
+                        blocked && log.predicted() -> if (left < 0) "先選第 1 步" else "再選第 2 步"
+                        log.predicted() -> "讓守衛驗證策略"
+                        blocked && p.list() -> "還要選 ${need - chosen.size} 格"
+                        blocked -> if (p == TowerProblem.REMOVE) "先點要移走的礦石" else "先選答案"
+                        else -> "確認我的答案"
+                    })
                 }
             }
         })
@@ -212,24 +245,24 @@ internal fun TowerLab(split: PaneSplit?, p: TowerProblem, log: TowerLog, book: C
 
 @Composable
 private fun ArrayStrip(p: TowerProblem, input: TowerProblem.Input, i: Int = -1, j: Int = -1,
-                       pick: ((Int) -> Unit)? = null) {
+                       selected: List<Int> = emptyList(), pick: ((Int) -> Unit)? = null) {
     if (p == TowerProblem.ANAGRAM) {
-        Text(input.label(p), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        Text(input.summary(p), fontWeight = FontWeight.Bold)
         return
     }
     val a = input.values()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         a.forEachIndexed { index, value ->
-            val bg by animateColorAsState(when (index) { i -> Mint; j -> Amber; else -> Panel }, label = "讀寫指標")
-            val fg = if (index == i || index == j) Panel else Paper
+            val bg by animateColorAsState(when { index == i -> Mint; index == j -> Amber; index in selected -> if (p == TowerProblem.REMOVE) Coral else Mint; else -> Panel }, label = "讀寫指標")
+            val fg = if (index == i || index == j || index in selected) Panel else Paper
             Surface(onClick = { pick?.invoke(index) }, enabled = pick != null, modifier = Modifier.weight(1f)
                 .semantics { contentDescription = "索引 $index，值 $value" },
                 color = bg, border = BorderStroke(1.dp, Line), shape = MaterialTheme.shapes.small) {
                 Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(when (index) {
-                        i -> if (i != j) "i" else if (p == TowerProblem.REMOVE) "i=k" else "i=j"
-                        j -> if (p == TowerProblem.REMOVE) "k" else "j"
-                        else -> "#$index"
+                        i -> if (i != j) "讀" else "同格"
+                        j -> if (p == TowerProblem.REMOVE) "寫" else "配"
+                        else -> if (p == TowerProblem.TRADE) "第${index+1}天" else "#$index"
                     }, color = fg, style = MaterialTheme.typography.labelSmall)
                     Text("$value", color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
@@ -238,31 +271,42 @@ private fun ArrayStrip(p: TowerProblem, input: TowerProblem.Input, i: Int = -1, 
     }
     if (a.isEmpty()) Text("空陣列 []")
     if (p.params.contains("target") || p == TowerProblem.TOP) {
-        Text((if (p == TowerProblem.TOP) "名額 k" else "目標 target") + " = ${input.target()}",
+        Text((if (p == TowerProblem.TOP) "要選的書號數" else "目標") + " = ${input.target()}",
             fontWeight = FontWeight.Bold, color = Amber)
     }
     if (pick != null && (p == TowerProblem.FIND || p == TowerProblem.BOOK || p.boss()))
         Text("上排 # 是索引，下排是值。", color = Muted, style = MaterialTheme.typography.bodySmall)
 }
 
+private fun TowerProblem.verdictText(text: String): String {
+    val duplicate = this == TowerProblem.DUPLICATE
+    return text.replace("True", if (duplicate) "有重複" else "可以重排")
+        .replace("False", if (duplicate) "沒有重複" else "無法重排")
+}
+
+private fun TowerProblem.Input.summary(p: TowerProblem): String = when {
+    p == TowerProblem.ANAGRAM -> "第一段　${word()}　第二段　${other()}"
+    p == TowerProblem.TOP -> "${values().contentToString()}　選 ${target()} 本"
+    p.params.contains("target") -> "${values().contentToString()}　目標 ${target()}"
+    else -> values().contentToString()
+}
+
 @Composable
-private fun CodePanel(p: TowerProblem, left: Int, right: Int, line: Int) {
+private fun RulePath(p: TowerProblem, left: Int, right: Int) {
+    val plan = remember(p) { TowerPlan.forRoom(p) }
     Surface(Modifier.fillMaxWidth(), color = TowerNight, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(10.dp).horizontalScroll(rememberScrollState())) {
-            val codeStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
-            Text("def solve(${p.params}):", color = Color(0xFF87E5DC), style = codeStyle)
-            p.code(left, right).forEachIndexed { idx, code ->
-                val selected = idx + 1 == line
-                Text((if (selected) "▶" else " ") + (idx + 1).toString().padStart(2) + "  " + code,
-                    color = if (selected || code.contains('〔')) Torch else Panel,
-                    style = codeStyle, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (slot in 0..1) {
+                val index = if (slot == 0) left else right
+                Text("${slot + 1}　" + if (index < 0) "等待你的指令" else plan.choice(slot).at(index),
+                    color = if (index < 0) Torch else Panel, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
 }
 
 @Composable
-private fun PythonTrace(split: PaneSplit?, p: TowerProblem, left: Int, right: Int, cases: List<TowerProblem.Input>,
+private fun StrategyTrace(split: PaneSplit?, p: TowerProblem, left: Int, right: Int, cases: List<TowerProblem.Input>,
                         initial: Int, expected: String?, demo: Boolean, close: () -> Unit) {
     var selected by rememberSaveable { mutableIntStateOf(initial) }
     val input = cases[selected]
@@ -275,17 +319,17 @@ private fun PythonTrace(split: PaneSplit?, p: TowerProblem, left: Int, right: In
         }
     }
     val current = frames[pos]
-    QuestLayout(split, "Python 逐步模擬", close, "返回", scene = {
+    QuestLayout(split, "策略回放", close, "返回", scene = {
         Text(if (demo) "守衛示範・${p.topic}" else if (selected == 0) "範例" else "測資 $selected", color = Mint, fontWeight = FontWeight.Bold)
         ArrayStrip(p, input, current.i(), current.j())
-        CodePanel(p, left, right, current.line())
+        RulePath(p, left, right)
     }, play = {
-        Text("第 ${pos + 1} / ${frames.size} 步　·　迴圈執行 ${current.work()} 次",
+        Text("第 ${pos + 1} / ${frames.size} 步　·　已檢查 ${current.work()} 次",
             color = Mint, style = MaterialTheme.typography.labelLarge)
-        Lesson(current.state(), current.note())
-        if (pos == frames.lastIndex && expected != null) Text("預期 $expected", color = Coral)
+        Lesson(p.verdictText(current.state()), current.note())
+        if (pos == frames.lastIndex && expected != null) Text("預期 ${p.verdictText(expected)}", color = Coral)
         if (demo) {
-            Lesson("跟著箭頭走", "for 會輪流讀取每一格。if 判斷條件，成立就執行往右縮排的內容。return 交出答案並結束。\n" + p.insight)
+            Lesson("換一筆也適用的原因", p.insight)
             TextButton(close) { Text("換我試一次") }
         }
         if (cases.size > 1 && expected == null) {
@@ -297,7 +341,7 @@ private fun PythonTrace(split: PaneSplit?, p: TowerProblem, left: Int, right: In
                 }
             }
         }
-        Text("計次包含資料掃描、配對或分桶迴圈。▶ 指出本步執行的行。", style = MaterialTheme.typography.bodySmall)
+        Text("按下一步觀察每次決策。上方只計掃描、配對或分桶的次數。", style = MaterialTheme.typography.bodySmall)
     }, footer = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton({ playing = false; pos-- }, Modifier.weight(1f), enabled = pos > 0,
@@ -366,7 +410,7 @@ private fun CounterLab(split: PaneSplit?, p: TowerProblem, book: CaseBook, back:
     val feedback = rememberFeedback()
     if (trace && result?.valid() == true) {
         BackHandler { trace = false }
-        PythonTrace(split, p, puzzle.left(), puzzle.right(), listOf(result.input()), 0,
+        StrategyTrace(split, p, puzzle.left(), puzzle.right(), listOf(result.input()), 0,
             result.expected(), false) { trace = false }
         return
     }
@@ -376,9 +420,9 @@ private fun CounterLab(split: PaneSplit?, p: TowerProblem, book: CaseBook, back:
         feedback(false)
     }
     QuestLayout(split, "反例挑戰・${p.id}", back, "結算", scene = {
-        Text("守衛寫錯了一行。找一筆輸入，讓這段程式交出錯誤答案。", fontWeight = FontWeight.Bold)
+        Text("守衛選錯了一條規則。找一組能證明他錯了的資料。", fontWeight = FontWeight.Bold)
         Text(puzzle.constraint(), color = Mint)
-        CodePanel(p, puzzle.left(), puzzle.right(), -1)
+        RulePath(p, puzzle.left(), puzzle.right())
         if (best.isNotBlank()) Text("最短紀錄　${best.length} 格", color = Amber)
     }, play = {
         Text("你的輸入　" + puzzle.display(draft), style = MaterialTheme.typography.titleLarge)
@@ -396,7 +440,7 @@ private fun CounterLab(split: PaneSplit?, p: TowerProblem, book: CaseBook, back:
         }
         if (hint) Lesson("換個角度", puzzle.clue())
         if (result != null) {
-            if (result.valid()) Lesson(result.tip(), "正確答案　${result.expected()}\n程式回傳　${result.result().display()}")
+            if (result.valid()) Lesson(result.tip(), "正確答案　${p.verdictText(result.expected())}\n守衛交出　${p.verdictText(result.result().display())}")
             else Text(result.tip(), color = Coral)
         }
     }, footer = {

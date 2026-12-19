@@ -100,4 +100,17 @@ public class DataCaseTest {
             assertFalse(preview.excerpt().contains("\n" + row.sourceLine() + "："));
         }
     }
+
+    @Test public void workshopRejectsLeaksAndDuplicateUnitsWithoutGivingAwayBlindScores() {
+        assertTrue(DataCase.supportsDiagnosis(DataCase.SCHEMA_CLUE));
+        assertTrue(DataCase.supportsDiagnosis(DataCase.SPLIT_CLUE));
+        assertFalse(DataCase.supportsDiagnosis("baseline.camera"));
+        assertFalse(DataCase.deploymentProblem(EnumSet.noneOf(DataCase.Feature.class)).isEmpty());
+        assertFalse(DataCase.deploymentProblem(EnumSet.of(PETAL_WIDTH, PETAL_WIDTH_MM)).isEmpty());
+        assertFalse(DataCase.deploymentProblem(EnumSet.of(REVIEW_CODE)).isEmpty());
+        assertFalse(DataCase.deploymentProblem(EnumSet.of(RECORD_ID)).isEmpty());
+        assertFalse(DataCase.deploymentProblem(EnumSet.of(SEPAL_LENGTH, SEPAL_WIDTH, PETAL_WIDTH)).isEmpty());
+        assertTrue(DataCase.deploymentProblem(EnumSet.of(PETAL_LENGTH)).isEmpty());
+        assertTrue(DataCase.deploymentProblem(EnumSet.of(PETAL_LENGTH, PETAL_WIDTH)).isEmpty());
+    }
 }

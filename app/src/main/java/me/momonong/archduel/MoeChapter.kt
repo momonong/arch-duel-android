@@ -24,6 +24,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,13 +67,13 @@ private data class MoeSubmission(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun MoeChapter(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+internal fun MoeChapter(split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val brief = MissionBrief.EXPERTS
-    BriefedMission(brief, split, book) { MoeChapterPlay(split, book, exit) }
+    BriefedMission(brief, split, book) { MoeChapterPlay(split, book, advance, exit) }
 }
 
 @Composable
-private fun MoeChapterPlay(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+private fun MoeChapterPlay(split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val clues = remember { MoeCase.clues() }
     val selection = book["moe.citation"]
     val citation = clues.find { it.id() == selection }
@@ -89,78 +91,79 @@ private fun MoeChapterPlay(split: PaneSplit?, book: CaseBook, exit: () -> Unit) 
     val baseline = remember { MoeCase.run(MoeCase.BASELINE) }
     var scanned by rememberSaveable { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
-    val reportTarget = remember { BringIntoViewRequester() }
-    var submissions by remember { mutableIntStateOf(0) }
-    LaunchedEffect(submissions) {
-        if (submissions > 0) {
-            withFrameNanos { }
-            reportTarget.bringIntoView()
-        }
+    val phase = when {
+        unlocked -> 2
+        citation != null && book["moe.phase"] == "diagnose" -> 1
+        else -> 0
     }
-    CaseLayout(split, MOE_CASE_ID, "MoE 討伐 · 專家陣列", exit, evidence = {
-        MoeArena(baseline, replay, selection) { scanned = it }
-        Text("點選戰場節點，調查並引用這批 token 的原始教學追蹤。", color = Muted,
-            style = MaterialTheme.typography.bodySmall)
-        CaseSources(MOE_CASE_ID, book)
-        var expanded by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起逐筆 token" else "查看逐筆 token") }
-        if (expanded) {
-            Text("rank 為專家排序，gold 為預先標註的目標專家。", color = Muted,
-                style = MaterialTheme.typography.bodyMedium)
-            MoeTraceBlock(clues.first { it.id() == MoeCase.TOKENS_CLUE })
-        }
-    }, decisions = {
-        MoeHeading(if (cleared) "已完成討伐" else "討伐指令")
-        Text("擊退條件：批次 ≤ ${MoeCase.LATENCY_LIMIT_US} µs，至少命中 ${MoeCase.REQUIRED_HITS} / ${baseline.sampleSize()} 筆。",
-            color = if (cleared) Mint else Amber, style = MaterialTheme.typography.bodyMedium)
-        if (!unlocked) {
-            Text(citation?.let { "已引用 ${it.source()} · ${it.paragraph()}" }
-                ?: "先從戰場節點引用一段原始追蹤。",
-                color = Muted, style = MaterialTheme.typography.bodyMedium)
-            MoeHeading("推斷 · 批次主要在等什麼？")
-            MoeCase.Hypothesis.values().forEach { item ->
-                CaseChoice(item.label, hypothesis == item) { book.put("moe.hypothesis", item.name) }
+    fun inspect() = book.put("moe.phase", "investigate")
+    BackHandler(enabled = phase == 1, onBack = ::inspect)
+    var submissions by rememberSaveable { mutableIntStateOf(0) }
+    key(phase, submissions) {
+        QuestLayout(split, "4.1　MoE 專家佇列", exit, "AI", scene = {
+            Journey(phase, listOf("找瓶頸", "判讀", "調度"))
+            Text("兩張 GPU 在等誰？把整批壓在 ${MoeCase.LATENCY_LIMIT_US} µs 內，至少命中 ${MoeCase.REQUIRED_HITS} / ${baseline.sampleSize()} 筆。", fontWeight = FontWeight.Bold)
+            if (phase == 0 || split != null) {
+                Text("點 GPU 看運算時間，或點跨卡看傳輸時間。挑一筆能說明誰在等待的紀錄。")
+                MoeArena(baseline, replay, selection) { scanned = it }
             }
-            MoeHeading("行動 · 先改哪一個變因？")
-            MoeCase.Intervention.values().forEach { item ->
-                CaseChoice(item.label, intervention == item) { book.put("moe.intervention", item.name) }
-            }
-            Button(onClick = {
-                if (hypothesis != null && intervention != null && citation != null) {
-                    val attempt = MoeSubmission(hypothesis, intervention, citation.id())
-                    if (attempt.evaluate().unlocked()) {
-                        book.putAll("moe.submission" to attempt.encode(), "moe.unlocked" to "yes")
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    } else {
-                        book.put("moe.submission", attempt.encode())
-                    }
-                    submissions++
+            if (phase == 1 && citation != null) Lesson("你的證據・${citation.source()}", citation.excerpt())
+            if (phase == 2 && verdict != null && split != null) Lesson("推論診斷", verdict.explanation())
+        }, play = {
+            when (phase) {
+                0 -> {
+                    if (citation != null) Lesson("已引用・${citation.source()}", citation.excerpt())
+                    else Lesson("不確定先點哪裡？", "兩張卡一起開始，要等慢的那張收工。先點 GPU0 看兩張卡各花多久。")
+                    CaseSources(MOE_CASE_ID, book)
+                    var expanded by rememberSaveable { mutableStateOf(false) }
+                    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起逐筆 token" else "選讀・查看逐筆 token") }
+                    if (expanded) MoeTraceBlock(clues.first { it.id() == MoeCase.TOKENS_CLUE })
                 }
-            }, enabled = hypothesis != null && intervention != null && citation != null,
-                modifier = Modifier.fillMaxWidth()) {
-                Text("結算推斷與行動")
-            }
-        }
-        if (verdict != null && submission != null) {
-            val cited = clues.find { it.id() == submission.citation }
-            Surface(Modifier.fillMaxWidth().bringIntoViewRequester(reportTarget),
-                color = PanelRaised, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (verdict.unlocked()) "已解鎖 · MoE 配置" else "補查後再結算",
-                        color = if (verdict.unlocked()) Mint else Amber,
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    if (cited != null) {
-                        Text("結算引用 ${cited.source()} · ${cited.paragraph()}", color = Muted,
-                            style = MaterialTheme.typography.bodySmall)
+                1 -> {
+                    if (verdict != null && !verdict.unlocked()) Lesson("上次判斷・再檢查", verdict.explanation() + " " + verdict.followUp())
+                    MoeHeading("整批主要在等什麼？")
+                    MoeCase.Hypothesis.values().forEach { item ->
+                        CaseChoice(item.label, hypothesis == item) { book.put("moe.hypothesis", item.name) }
                     }
-                    Text(verdict.explanation(), color = Paper, style = MaterialTheme.typography.bodyMedium)
-                    Text(verdict.followUp(), color = Amber, style = MaterialTheme.typography.bodyMedium)
+                    MoeHeading("先改哪一個變因，才能驗證推斷？")
+                    MoeCase.Intervention.values().forEach { item ->
+                        CaseChoice(item.label, intervention == item) { book.put("moe.intervention", item.name) }
+                    }
+                }
+                else -> {
+                    MoeHeading(if (cleared) "已完成討伐" else "解鎖配置・換你調度")
+                    Text("Top‑2 表示每份工作派給兩位專家。先只換專家放置，重播同一批工作，比較速度與命中。")
+                    MoeWorkspace(book, baseline, replay, cleared)
+                    CaseNote(MOE_CASE_ID, book, "哪個調整縮短了等待時間？")
                 }
             }
-        }
-        if (unlocked) MoeWorkspace(book, baseline, replay, cleared)
-        if (submission != null) CaseNote(MOE_CASE_ID, book, "記下你會補查的觀測，或重播後的取捨。")
-    })
+        }, footer = {
+            when (phase) {
+                0 -> Button({ book.put("moe.phase", "diagnose") }, Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    enabled = citation != null) { Text(if (citation == null) "先點節點並引用紀錄" else "帶著證據判斷") }
+                1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(::inspect) { Text("換證據") }
+                    Button({
+                        if (hypothesis != null && intervention != null && citation != null) {
+                            val attempt = MoeSubmission(hypothesis, intervention, citation.id())
+                            val ok = attempt.evaluate().unlocked()
+                            submissions++
+                            book.putAll("moe.submission" to attempt.encode(), "moe.unlocked" to if (ok) "yes" else "")
+                            haptics.performHapticFeedback(if (ok) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+                        }
+                    }, Modifier.weight(1f).heightIn(min = 50.dp), enabled = hypothesis != null && intervention != null) {
+                        Text(when {
+                            hypothesis == null -> "先選一個瓶頸"
+                            intervention == null -> "再選一種調整"
+                            else -> "驗證推斷與行動"
+                        })
+                    }
+                }
+                else -> if (cleared) TowerAction("下一站・6.2 KV Cache 容量戰", advance)
+                    else Text("調整專家放置後，按「部署模組並重播」。", color = Mint, fontWeight = FontWeight.Bold)
+            }
+        })
+    }
     val scannedClue = clues.find { it.id() == scanned }
     if (scannedClue != null) {
         MoeTraceSheet(scannedClue, scanned == selection, onDismiss = { scanned = "" }) {

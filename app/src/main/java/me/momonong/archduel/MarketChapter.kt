@@ -3,6 +3,8 @@ package me.momonong.archduel
 import me.momonong.archduel.engine.MissionBrief
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.key
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +23,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,12 +31,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -86,7 +88,7 @@ private fun MarketChapterPlay(split: PaneSplit?, book: CaseBook, advance: () -> 
     fun reset() {
         book.putAll("market.decision" to "", "market.judgment" to "", "market.trade" to "",
             "market.citation" to "", "market.followUp" to "", "market.teamTrace" to "",
-            "market.teamConfig" to "", "market.scout" to "")
+            "market.teamConfig" to "", "market.scout" to "", "market.phase" to "inspect")
     }
     fun settle() {
         if (decision != null || selected == null || judgment == null || trade == null) return
@@ -104,32 +106,92 @@ private fun MarketChapterPlay(split: PaneSplit?, book: CaseBook, advance: () -> 
     )
     MaterialTheme(colorScheme = localColors) {
         Box(Modifier.fillMaxSize().background(MarketGround)) {
-            CaseLayout(split, MARKET, "賺錢副本 · K 線賣壓", exit, evidence = {
-                MarketTape(tape, decision?.citation() ?: citation, ::scout, ::cite)
-                if (decision == null) CaseSources(MARKET, book)
-                MarketEvidenceDetails(tape)
-            }, decisions = {
-                if (decision != null && result != null) {
-                    MarketOutcome(decision, result, book)
-                    TowerAction("下一站・兩張超賣單", advance)
-                    if (split == null) MarketTape(tape, decision.citation(), ::scout, ::cite)
-                    OutlinedButton(onClick = ::reset, modifier = Modifier.fillMaxWidth()) { Text("重跑這局") }
-                } else {
-                    MarketPosition()
-                    MarketCrew(equipped)
-                    MarketEquipment(configuration, published, equipped, selected?.id().orEmpty(),
-                        publishedTrace(book)) { mount -> book.put("market.useMoe", if (mount) "yes" else "") }
-                    if (selected == null) {
-                        MarketLabel("等待偵察證據", "點選盤面日 K，引用量價後解鎖出手。")
-                        if (split == null) CaseSources(MARKET, book)
-                    } else {
-                        MarketOrders(selected, judgment, trade,
-                            chooseJudgment = { book.put("market.judgment", it.name) },
-                            chooseTrade = { book.put("market.trade", it.name) },
-                            settle = ::settle)
+            val outcome = decision != null && result != null
+            val ordering = !outcome && selected != null && book["market.phase"] == "order"
+            val needsCitation = !ordering && tape.canCite() && citation != tape.focus().clueId()
+            val date = tape.focus().date().substring(5)
+            val phase = if (outcome) 2 else if (ordering) 1 else 0
+            val feedback = rememberFeedback()
+            BackHandler(enabled = ordering) { book.put("market.phase", "inspect") }
+            key(phase) {
+                QuestLayout(split, "M1.1　K 線賣壓", exit, "投資", scene = {
+                    Journey(phase)
+                    when {
+                        outcome -> {
+                            val supported = MarketCase.supports(decision.citation(), decision.judgment())
+                            Text(if (supported) "這份證據支持你的判讀" else "這份證據還不夠",
+                                color = if (supported) Mint else Coral, fontWeight = FontWeight.Bold)
+                            Text(if (supported) "獲利和判讀分開檢查。把這次操作與保持原部位比較。"
+                                else "一根日 K 無法證明已經反轉。若要判斷賣壓，檢查收低與主動賣出是否同時超過條件。")
+                            MarketOutcome(decision, result, book)
+                        }
+                        ordering -> {
+                            Lesson("下單前・歷史模擬", selected.excerpt())
+                            MarketPosition()
+                        }
+                        else -> {
+                            Text("8 月 4 日收盤。你手上有 BTC，隔日開盤要不要減倉？", fontWeight = FontWeight.Bold)
+                            Text("點日期看一根日 K，或直接引用目前這天。收低且主動賣出超過一半，才支持賣壓仍在。")
+                            if (split != null) MarketTape(tape, ::scout)
+                        }
                     }
-                }
-            })
+                }, play = {
+                    when {
+                        outcome -> {
+                            Text("同一段行情・換個部位", color = MarketAmber, fontWeight = FontWeight.Bold)
+                            for (option in Trade.entries) {
+                                val other = MarketCase.replay(Decision(decision.citation(), decision.judgment(), option, decision.profile()))
+                                MarketLabel(option.label + (if (option == decision.trade()) "　你的決策" else ""),
+                                    "淨額 ${marketUsdt(other.pnlCents())} USDT　回撤 ${marketPercent(other.drawdownBp())}")
+                            }
+                            MarketTape(tape, ::scout)
+                        }
+                        ordering -> {
+                            MarketOrders(selected, judgment, trade,
+                                chooseJudgment = { book.put("market.judgment", it.name) },
+                                chooseTrade = { book.put("market.trade", it.name) })
+                            MarketEquipment(configuration, published, equipped, selected.id(), publishedTrace(book)) { mount ->
+                                book.put("market.useMoe", if (mount) "yes" else "")
+                            }
+                        }
+                        else -> {
+                            if (split == null) MarketTape(tape, ::scout)
+                            if (selected != null && !needsCitation) Lesson("已選紀錄", selected.paragraph())
+                            MarketEvidenceDetails(tape)
+                            CaseSources(MARKET, book)
+                        }
+                    }
+                }, footer = {
+                    if (!outcome && !ordering) {
+                        val candle = tape.focus()
+                        val direction = if (candle.closeCents() < candle.openCents()) "收低" else "未收低"
+                        Text("$date　$direction　主動賣出 ${marketPercent(candle.sellShareBp())}", color = MarketAmber,
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ordering) TextButton({ book.put("market.phase", "inspect") }) { Text("換證據") }
+                        if (outcome) TextButton({ reset() }) { Text("重跑這局") }
+                        Button({
+                            when {
+                                outcome -> advance()
+                                ordering -> { settle(); feedback(true) }
+                                needsCitation -> { cite(tape.focus().clueId()); feedback(false) }
+                                else -> book.put("market.phase", "order")
+                            }
+                        }, Modifier.weight(1f).heightIn(min = 50.dp),
+                            enabled = outcome || needsCitation || selected != null && (!ordering || judgment != null && trade != null)) {
+                            Text(when {
+                                outcome -> "下一站・兩張超賣單"
+                                needsCitation -> "引用 $date 的收盤紀錄"
+                                !ordering -> "帶著證據下單・$date"
+                                judgment == null -> "先選你怎麼看這天"
+                                trade == null -> "再選加倉、觀望或減倉"
+                                else -> "鎖定操作，揭曉盤面"
+                            })
+                        }
+                    }
+                })
+            }
         }
     }
 }
@@ -156,36 +218,9 @@ private fun MarketPosition() {
 }
 
 @Composable
-private fun MarketCrew(equipped: TeamProfile?) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("出戰隊伍", color = MarketPaper, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            MarketBerth("交易員", "選擇部位", "quest", Modifier.weight(1f))
-            MarketBerth("核對員", equipped?.label ?: "席位空置", "module", Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun MarketBerth(name: String, duty: String, badge: String, modifier: Modifier) {
-    Surface(modifier, shape = CutCornerShape(topEnd = 11.dp), color = MarketRaised,
-        border = BorderStroke(1.dp, MarketLine)) {
-        Row(Modifier.padding(7.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PixelBadge(badge, Modifier.size(30.dp))
-            Column {
-                Text(name, color = MarketPaper, style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold)
-                Text(duty, color = MarketMuted, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
 private fun MarketOrders(
     clue: Clue, judgment: Judgment?, trade: Trade?, chooseJudgment: (Judgment) -> Unit,
-    chooseTrade: (Trade) -> Unit, settle: () -> Unit,
+    chooseTrade: (Trade) -> Unit,
 ) {
     MarketLabel("鎖定引據", "${clue.source()} · ${clue.paragraph()}")
     Text("依證據判斷", color = MarketAmber, style = MaterialTheme.typography.titleSmall)
@@ -204,7 +239,14 @@ private fun MarketOrders(
     }
     if (judgment == null) return
     Text("下一個開盤的操作", color = MarketAmber, style = MaterialTheme.typography.titleSmall)
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val commands = remember { BringIntoViewRequester() }
+    LaunchedEffect(commands) {
+        // The trade row appears only after the player chooses a judgment.
+        withFrameNanos { }
+        commands.bringIntoView()
+    }
+    Row(Modifier.fillMaxWidth().selectableGroup().bringIntoViewRequester(commands),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (option in Trade.entries) {
             val active = trade == option
             val command = when (option) {
@@ -239,12 +281,6 @@ private fun MarketOrders(
     }
     Text("模擬成交 · 不利滑價 ${MarketCase.SLIPPAGE_BP} bp · 手續費 ${MarketCase.FEE_BP} bp",
         color = MarketMuted, style = MaterialTheme.typography.labelMedium)
-    Button(onClick = settle, enabled = trade != null,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MarketAmber, contentColor = MarketGround,
-            disabledContainerColor = MarketPanel, disabledContentColor = MarketMuted)) {
-        Text("鎖定操作，揭曉盤面")
-    }
 }
 
 @Composable
@@ -320,12 +356,7 @@ private fun MarketChecks(profile: TeamProfile, citation: String) {
 
 @Composable
 private fun MarketOutcome(decision: Decision, result: Result, book: CaseBook) {
-    val summaryPosition = remember { BringIntoViewRequester() }
-    LaunchedEffect(result) {
-        withFrameNanos { }
-        summaryPosition.bringIntoView()
-    }
-    MarketRisk(result, Modifier.bringIntoViewRequester(summaryPosition))
+    MarketRisk(result, Modifier)
     val clue = remember(decision.citation()) { MarketCase.clues().first { it.id() == decision.citation() } }
     val supported = MarketCase.supports(decision.citation(), decision.judgment())
     MarketLabel("本次出手 · ${decision.trade().label}",
