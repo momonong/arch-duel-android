@@ -232,6 +232,23 @@ public final class DataCase {
                 mistakes, heldOutMissing);
     }
 
+    /** Test feature availability before a player spends a slot. Do not tune against the hold-out. */
+    public static String deploymentProblem(Set<Feature> features) {
+        if (features.isEmpty()) return "至少選一個量得到的欄位。";
+        if (features.size() > MAX_FEATURES) return "只有兩個插槽。再點一次已選欄位就能卸下。";
+        if (features.contains(Feature.REVIEW_CODE))
+            return "複核碼要到人工確認才有。換掉這個欄位，再試一次。";
+        if (features.contains(Feature.RECORD_ID))
+            return "新批已混排，流水號只代表順序。換成花朵本身的量測。";
+        if (features.contains(Feature.PETAL_WIDTH) && features.contains(Feature.PETAL_WIDTH_MM))
+            return "公分和毫米來自同一支尺。留下其中一個，把另一格讓給不同量測。";
+        return "";
+    }
+
+    public static boolean supportsDiagnosis(String citation) {
+        return SCHEMA_CLUE.equals(citation) || SPLIT_CLUE.equals(citation);
+    }
+
     public static Verdict assess(Set<Feature> selected, String citation) {
         return assess(selected, citation, Hypothesis.PROXY_AND_LEAK);
     }
@@ -244,7 +261,7 @@ public final class DataCase {
                     "先只用花瓣量測訓練，再比較保留批成績。舊批的欄位何時產生？";
             return retry(result, "推斷仍需驗證。舊配置和新量測可以在同一保留批比較。", followUp);
         }
-        if (!SCHEMA_CLUE.equals(citation) && !SPLIT_CLUE.equals(citation)) {
+        if (!supportsDiagnosis(citation)) {
             return retry(result, "這次提交還缺一段能檢驗推斷的證據。",
                     "引用欄位產生時點或批次取樣規則，說明舊批的訊號怎麼改變。");
         }

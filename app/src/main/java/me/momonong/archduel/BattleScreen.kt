@@ -100,7 +100,12 @@ private fun PrimaryAction(session: PlaySession, onClick: () -> Unit, compact: Bo
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().padding(horizontal = if (compact) 16.dp else 0.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (selecting) Text("已選 ${listOfNotNull(session.action, session.allocation).size} / 2",
+            if (selecting) Text(when {
+                session.ready -> "已選好兩項"
+                session.action == null && session.allocation == null -> "模型、風控各選一項"
+                session.action == null -> "再選模型行動"
+                else -> "再選風控配置"
+            },
                 Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Muted)
             Button(onClick, enabled = session.ready || session.reviewing,
                 modifier = if (selecting) Modifier.widthIn(min = 142.dp).heightIn(min = 48.dp)

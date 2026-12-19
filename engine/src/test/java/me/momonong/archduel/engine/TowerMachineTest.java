@@ -6,6 +6,40 @@ import static org.junit.Assert.*;
 import static me.momonong.archduel.engine.TowerProblem.*;
 
 public class TowerMachineTest {
+    @Test public void markEveryOccurrenceAndNeverAcceptOnlyTheRightCount() {
+        var log = TowerLog.start();
+        var input = REMOVE.roll(0);
+        var marks = new java.util.ArrayList<Integer>();
+        int other = -1;
+        for (int i = 0; i < input.values().length; i++) {
+            if (input.values()[i] == input.target()) marks.add(i);
+            else other = i;
+        }
+        assertTrue(marks.size() > 1 && other >= 0);
+        assertTrue(log.markRemoved(marks).predicted());
+        marks.set(0, other);
+        assertFalse(log.markRemoved(marks).predicted());
+    }
+
+    @Test public void retryRestoresTheBrokenStepOfTheSavedStrategy() {
+        for (var p : TowerProblem.values()) {
+            var plan = TowerPlan.forRoom(p);
+            for (int slot = 0; slot < 2; slot++) {
+                var choice = plan.choice(slot);
+                assertFalse(choice.question().isBlank());
+                assertEquals(3, java.util.Set.of(choice.at(0), choice.at(1), choice.at(2)).size());
+                var failed = new TowerLog(0, 1, 0, false, true, 0, 0, false, false, false)
+                    .choose(slot, 1).submit(p);
+                assertTrue(failed.submitted());
+                assertFalse(failed.cleared());
+                var draft = TowerLog.restore(failed.save());
+                int repair = TowerPlan.retrySlot(p, draft);
+                assertEquals(slot, repair);
+                assertTrue(draft.choose(repair, 0).submit(p).cleared());
+            }
+        }
+    }
+
     @Test public void everyBrokenProgramHasAShortLegalCounterexample() {
         for (TowerProblem p : values()) {
             var puzzle = Counterexample.of(p);

@@ -38,7 +38,7 @@ internal fun TowerEntrance(book: CaseBook, enter: () -> Unit) {
         count > 0 -> "已突破 $count / 10　繼續挑戰"
         book[PASSED] == "yes" -> "1F 能量石　2F 記憶圖書館"
         trial.room() == Room.CLEAR -> "已通關　重玩或面試練習"
-        book[TRIAL].isBlank() -> "冒險者資格試煉"
+        book[TRIAL].isBlank() -> "從 0F 開始・不用寫程式"
         else -> "繼續　" + trial.room().title
     }
     Surface(enter, Modifier.fillMaxWidth(), color = TowerNight, shape = MaterialTheme.shapes.large) {
@@ -90,7 +90,7 @@ internal fun GroundFloor(split: PaneSplit?, book: CaseBook, exit: () -> Unit, as
             Room.HALL -> "這次有 ${run.hallSize()} 箱，鑰匙在最後一箱。讓守衛從左到右，一次開一箱。"
             Room.RACE -> "拖動滑桿增加資料量，看看誰的工作量長得最快。每個角色示範一種不同的任務。"
             Room.PACK -> "你只需要找到鑰匙。試背兩種背包，看看搜尋結束時，各自要多帶幾格記憶。"
-            Room.INTERVIEW -> "What is the worst-case time complexity of linear search?"
+            Room.INTERVIEW -> "從頭逐格找，最壞情況要花多少時間？\nWhat is the worst-case time complexity of linear search?"
             Room.CLEAR -> "你用 ${run.order().length} 點體力找到鑰匙，也走完了 ${run.hallSize()} 箱的最壞情況。"
         }, style = if (room == Room.INTERVIEW) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
     }
@@ -104,34 +104,36 @@ internal fun GroundFloor(split: PaneSplit?, book: CaseBook, exit: () -> Unit, as
             Room.CLEAR -> TrialReport(update, exit, ascend, run.challenge())
         }
         if (room != Room.CLEAR) {
-            if (run.solved()) {
-                TowerAction(when (room) {
-                    Room.CHESTS -> "帶鑰匙進入長廊"
-                    Room.HALL -> "進入競速場"
-                    Room.RACE -> "領取背包"
-                    Room.PACK -> "接受英文面試"
-                    else -> "領取冒險者徽章"
-                }) { update(run.next()) }
-            }
             TextButton(exit, Modifier.heightIn(min = 48.dp)) { Text("暫停並回塔圖") }
         }
     }
-    key(room, run.challenge()) {
-        val gap = Arrangement.spacedBy(12.dp)
-        if (split == null) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = gap) {
-                intro()
+    val play: @Composable (Modifier, Boolean) -> Unit = { modifier, withIntro ->
+        Column(modifier) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (withIntro) intro()
                 controls()
             }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                Column(Modifier.width(split.left.dp).verticalScroll(rememberScrollState()).padding(18.dp),
-                    verticalArrangement = gap) { intro() }
-                Spacer(Modifier.width(split.gap.dp))
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp),
-                    verticalArrangement = gap) { controls() }
+            if (run.solved() && room != Room.CLEAR) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    TowerAction(when (room) {
+                        Room.CHESTS -> "帶鑰匙進入長廊"
+                        Room.HALL -> "進入競速場"
+                        Room.RACE -> "領取背包"
+                        Room.PACK -> "試答面試題"
+                        else -> "領取冒險者徽章"
+                    }) { update(run.next()) }
+                }
             }
+        }
+    }
+    key(room, run.challenge()) {
+        if (split == null) play(Modifier.fillMaxSize(), true)
+        else Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(split.left.dp).verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) { intro() }
+            Spacer(Modifier.width(split.gap.dp))
+            play(Modifier.weight(1f).fillMaxHeight(), false)
         }
     }
 }

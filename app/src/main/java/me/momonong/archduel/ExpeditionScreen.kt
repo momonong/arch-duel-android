@@ -1,7 +1,5 @@
 package me.momonong.archduel
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +22,9 @@ internal fun ExpeditionScreen(route: Expedition, split: PaneSplit?, change: (Exp
     val overview: @Composable () -> Unit = {
         Text("事件遠征", style = MaterialTheme.typography.headlineMedium, color = Paper, fontWeight = FontWeight.Bold)
         Text("供應線  ·  第 ${route.position} / ${Expedition.FINISH} 格", color = Mint)
+        if (route.duel.outcome == Duel.Outcome.ACTIVE) {
+            Text("點選路線就會出發。保住現金、避開超載，抵達終點。衝刺會跳過中間的事件。")
+        }
         SupplyRoute(route.position)
         SystemMetrics(route.duel.stats, report?.before())
         FundMetrics(route.duel, report?.before())

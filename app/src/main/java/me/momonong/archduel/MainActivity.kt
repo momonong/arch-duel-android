@@ -94,6 +94,11 @@ class MainActivity : ComponentActivity() {
                                 drill.leave()
                                 if (tutorial.active) tutorial.skip()
                                 if (navigation.screen != ChapterScreen.LOBBY) open(ChapterScreen.LOBBY)
+                            }, begin = {
+                                drill.leave()
+                                if (tutorial.active) tutorial.skip()
+                                book.put("baseline.section", "samples")
+                                open(ChapterScreen.BASELINE)
                             })
                         } else if (tutorial.active) {
                             TutorialScreen(split, tutorial, onExit = {},
@@ -106,9 +111,9 @@ class MainActivity : ComponentActivity() {
                                 ChapterScreen.OSCILLATION, ChapterScreen.INSTITUTION, ChapterScreen.VALUATION,
                                 ChapterScreen.NEWS, ChapterScreen.BACKTEST, ChapterScreen.DRAWDOWN ->
                                     MissionScreen(split, book, requireNotNull(Mission.find(navigation.screen.id)), open)
-                                ChapterScreen.MOE -> MoeChapter(split, book) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.MOE -> MoeChapter(split, book, { open(ChapterScreen.KV) }) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.MARKET -> MarketChapter(split, book, { open(ChapterScreen.OSCILLATION) }) { open(ChapterScreen.LOBBY) }
-                                ChapterScreen.KV, ChapterScreen.FRICTION -> FieldChapter(navigation.screen.id, split, book, { open(ChapterScreen.BACKTEST) }) {
+                                ChapterScreen.KV, ChapterScreen.FRICTION -> FieldChapter(navigation.screen.id, split, book, { open(if (navigation.screen == ChapterScreen.KV) ChapterScreen.LOBBY else ChapterScreen.BACKTEST) }) {
                                     open(ChapterScreen.LOBBY)
                                 }
                                 ChapterScreen.EXPEDITION -> ExpeditionScreen(route, split) { next ->

@@ -41,7 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 internal enum class WorldRegion(val label: String, val district: String) {
-    CAMP("營地", "森林營地"), MARKET("市集", "港口市集"), RUINS("遺跡", "遺跡前哨")
+    CAMP("AI", "森林營地"), MARKET("投資", "港口市集"), RUINS("DSA", "演算法試煉塔")
 }
 
 internal data class AtlasStop(val id: String, val marker: String, val title: String, val playable: Boolean)
@@ -78,7 +78,7 @@ internal fun WorldRegionSelector(active: WorldRegion, select: (WorldRegion) -> U
                 modifier = Modifier.weight(1f)) {
                 Box(Modifier.heightIn(min = 48.dp)
                     .selectable(activeSign, role = Role.Tab) { select(region) }
-                    .semantics { contentDescription = region.district }.padding(horizontal = 4.dp, vertical = 4.dp),
+                    .semantics { contentDescription = region.label + "・" + region.district }.padding(horizontal = 4.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center) {
                     Text(region.label, textAlign = TextAlign.Center, color = if (activeSign) Panel else Paper,
                         style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)

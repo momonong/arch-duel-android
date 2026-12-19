@@ -9,19 +9,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.momonong.archduel.engine.FieldMission
@@ -47,85 +43,91 @@ private fun FieldChapterPlay(id: String, split: PaneSplit?, book: CaseBook, adva
         if (fields.size == 3 && fields[0] in 0..1 && fields[1] in 0..1 && fields[2] in mission.choices.indices)
             mission.resolve(fields[0]!!, fields[1] == 0, fields[2]!!) else null
     }
-    val reportTarget = remember { BringIntoViewRequester() }
-    var replayCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(replayCount) {
-        if (replayCount > 0) {
-            withFrameNanos { }
-            reportTarget.bringIntoView()
-        }
+    val report = result != null && book["$id.mode"] !in listOf("retry", "choose")
+    val choose = !report && cite != null && book["$id.mode"] == "choose"
+    val current = if (report) 2 else if (choose) 1 else 0
+    fun mode(value: String) = book.put("$id.mode", value)
+    androidx.activity.compose.BackHandler(enabled = choose) { mode("retry") }
+    key(current) {
+        QuestLayout(split, if (kv) "6.2　KV Cache 容量戰" else "M3.1　換手成本戰", exit,
+            if (kv) "AI" else "投資", scene = {
+            Journey(current)
+            Text(mission.objective, fontWeight = FontWeight.Bold)
+            FieldBoard(mission, if (kv) (pick ?: 2) + 2 else 0)
+            Text(if (kv) "${if (pick == null) "原配置" else "試算"}　${FieldMission.kvMiB((pick ?: 2) + 2)} / ${FieldMission.KV_BUDGET_MIB} MiB"
+                else "毛利　A 12　 B 48　 C 14 bp\n紅線是買賣合計 ${FieldMission.ROUND_TRIP_BP} bp",
+                color = accent, fontWeight = FontWeight.Bold)
+            if (choose) Lesson("已選紀錄", if (cite == 0) mission.clueA else mission.clueB)
+            if (report) {
+                Text(if (result.cleared()) "任務完成" else "還沒達標", color = if (result.cleared()) Mint else Coral,
+                    style = MaterialTheme.typography.titleLarge)
+                Lesson(result.readout(), result.detail())
+            }
+        }, play = {
+            when {
+                report -> {
+                    Text("本次判讀　" + if (hypothesis == 0) mission.supported else mission.distractor)
+                    if (pick != null) Text("採用　" + mission.choices[pick])
+                    Lesson(if (kv) "一次能開幾路？" else "再算一遍",
+                        if (kv) "先算一路需要 ${FieldMission.kvMiB(1)} MiB，再把容量除以每路的用量。算力有餘也可能先用完記憶體。"
+                        else "每窗都要扣買入和賣出兩側的費用。A、B、C 淨額依序是 " +
+                            FieldMission.WINDOWS.joinToString("、") { FieldMission.netWindow(it).toString() } + " 點。")
+                    if (kv && result.cleared()) Text("已取得批次檢核模組，可帶進換手成本戰。", color = Mint)
+                    if (result.cleared()) TextButton({ mode("retry") }) { Text("換配置重試") }
+                }
+                choose -> {
+                    Text(mission.question, fontWeight = FontWeight.Bold)
+                    listOf(mission.supported, mission.distractor).forEachIndexed { i, label ->
+                        CaseChoice(label, hypothesis == i) { book.put("$id.hypothesis", i.toString()) }
+                    }
+                    Text("選擇${mission.slot}", color = accent, fontWeight = FontWeight.Bold)
+                    FieldOrders(mission, pick) { book.put("$id.pick", it.toString()) }
+                    if (!kv && book["kv.cleared"] == "yes") {
+                        val equipped = book["friction.batch"] == "yes"
+                        OutlinedButton({ book.put("friction.batch", if (equipped) "" else "yes") }) {
+                            Text(if (equipped) "拆下批次檢核模組" else "掛載批次檢核模組")
+                        }
+                        if (equipped) Text("三窗淨額　" + FieldMission.WINDOWS.joinToString(" / ") { FieldMission.netWindow(it).toString() })
+                    }
+                }
+                else -> {
+                    Text("讀兩份紀錄，點一份帶去判斷", fontWeight = FontWeight.Bold)
+                    listOf(mission.sourceA to mission.clueA, mission.sourceB to mission.clueB).forEachIndexed { i, (source, clue) ->
+                        CaseChoice("$source｜$clue", cite == i) { book.put("$id.citation", i.toString()) }
+                    }
+                    Text(if (kv) "容量是能存多少，算力是算得多快。找出哪一項先到頂。"
+                        else "小心，單邊成本要算兩次。試著讓每一筆淨額都大於零。", color = Muted)
+                }
+            }
+        }, footer = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (choose) TextButton({ mode("retry") }) { Text("回調查") }
+                Button({
+                    when {
+                        report -> if (result.cleared()) advance() else mode("retry")
+                        !choose -> mode("choose")
+                        hypothesis != null && pick != null -> {
+                            val win = mission.resolve(cite, hypothesis == 0, pick).cleared()
+                            book.putAll("$id.result" to "$cite|$hypothesis|$pick", "$id.mode" to "report",
+                                "$id.cleared" to if (win) "yes" else book["$id.cleared"])
+                            haptic.performHapticFeedback(if (win) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+                        }
+                    }
+                }, Modifier.weight(1f).heightIn(min = 50.dp),
+                    enabled = report || (cite != null && (!choose || hypothesis != null && pick != null))) {
+                    Text(when {
+                        report && !result.cleared() -> "回到調查・重試"
+                        report -> if (kv) "回到 AI 大廳" else "下一站・倒流的獲利"
+                        cite == null -> "先點一份紀錄"
+                        !choose -> "帶著紀錄做決策"
+                        hypothesis == null -> "選擇你的判讀"
+                        pick == null -> "選擇${mission.slot}"
+                        else -> if (kv) "部署並測量容量" else "執行三窗撮合"
+                    })
+                }
+            }
+        })
     }
-    CaseLayout(split, id, mission.title, exit, evidence = {
-        Surface(shape = CutCornerShape(topEnd = 16.dp), color = if (kv) Panel else Color(0xFFF8DBB2),
-            border = BorderStroke(1.dp, accent.copy(alpha = .45f))) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(if (kv) "Ch.6  /  推論瓶頸" else "量化副本  /  撮合演練", color = accent,
-                    style = MaterialTheme.typography.labelLarge)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PixelBadge(if (!kv) "raid" else if (result?.cleared() == true) "subdued" else "monster", Modifier.size(44.dp))
-                    Text(mission.threat, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Paper)
-                }
-                Text(mission.objective, color = Muted, style = MaterialTheme.typography.bodyMedium)
-                FieldBoard(mission, if (kv) (pick ?: 2) + 2 else 0)
-                Text(if (kv) "目前配置  ${FieldMission.kvMiB((pick ?: 2) + 2)} MiB   /   預算  ${FieldMission.KV_BUDGET_MIB} MiB"
-                     else "A  12 bp     B  48 bp     C  14 bp\n紅線 · 每筆往返成本 ${FieldMission.ROUND_TRIP_BP} bp",
-                    fontFamily = FontFamily.Monospace, color = Paper, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        Text("點選紀錄以偵察及引用", color = Muted, style = MaterialTheme.typography.labelLarge)
-        listOf(mission.sourceA to mission.clueA, mission.sourceB to mission.clueB).forEachIndexed { i, (source, clue) ->
-            Surface(onClick = { book.put("$id.citation", i.toString()) }, modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small, color = Panel,
-                border = BorderStroke(1.dp, if (cite == i) accent else Line)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (cite == i) "✓ 已引用 · $source" else source, color = accent, fontWeight = FontWeight.Bold)
-                    Text(clue, color = Paper, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-    }, decisions = {
-        if (result != null) {
-            val tone = if (result.cleared()) Mint else Coral
-            Surface(modifier = Modifier.bringIntoViewRequester(reportTarget), color = PanelRaised, border = BorderStroke(1.dp, tone), shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(if (result.cleared()) "已通關" else "挑戰未達標", color = tone, fontWeight = FontWeight.Bold)
-                    Text(result.readout(), color = Paper, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleLarge)
-                    Text(result.detail(), color = Muted, style = MaterialTheme.typography.bodyMedium)
-                    if (kv && result.cleared()) Text("已取得批次檢核模組 · 可在換手成本戰掛載", color = Mint)
-                }
-            }
-            if (!kv && result.cleared()) TowerAction("下一站・倒流的獲利", advance)
-        }
-        Text(cite?.let { "引用 · " + if (it == 0) mission.sourceA else mission.sourceB }
-            ?: "先從偵察頁引用一段紀錄", color = accent, style = MaterialTheme.typography.labelMedium)
-        Text(mission.question, color = Paper, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        listOf(mission.supported, mission.distractor).forEachIndexed { i, label ->
-            CaseChoice(label, hypothesis == i) { book.put("$id.hypothesis", i.toString()) }
-        }
-        Text("出戰槽位  /  ${mission.slot}", color = accent, fontWeight = FontWeight.Bold)
-        FieldOrders(mission, pick) { book.put("$id.pick", it.toString()) }
-        if (!kv && book["kv.cleared"] == "yes") {
-            val equipped = book["friction.batch"] == "yes"
-            OutlinedButton(onClick = { book.put("friction.batch", if (equipped) "" else "yes") },
-                modifier = Modifier.fillMaxWidth()) { Text(if (equipped) "拆下批次檢核模組" else "掛載批次檢核模組") }
-            if (equipped) {
-                val checks = FieldMission.WINDOWS.map(FieldMission::netWindow)
-                Text("逐窗淨額  " + checks.joinToString("  /  ") { if (it > 0) "+$it" else it.toString() } + " 點",
-                    color = Mint, fontFamily = FontFamily.Monospace)
-            }
-        }
-        Button(onClick = {
-            if (cite != null && hypothesis != null && pick != null) {
-                val win = mission.resolve(cite, hypothesis == 0, pick).cleared()
-                val record = "$cite|$hypothesis|$pick"
-                if (win) book.putAll("$id.result" to record, "$id.cleared" to "yes") else book.put("$id.result", record)
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                replayCount++
-            }
-        }, enabled = cite != null && hypothesis != null && pick != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (kv) "部署並測量容量" else "執行三窗撮合")
-        }
-    })
 }
 
 @Composable

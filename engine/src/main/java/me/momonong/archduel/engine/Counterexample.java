@@ -17,7 +17,7 @@ public record Counterexample(TowerProblem problem, int left, int right, String c
             case PAIRS -> new Counterexample(p, 1, 0, "目標 4，恰有一對不同位置的解。", "讓一格看似可以和自己配對。");
             case BOOK -> new Counterexample(p, 1, 0, "查編號 4 的最後座位，沒有交 −1。", "如果編號比座位數還大呢？");
             case DUPLICATE -> new Counterexample(p, 0, 2, "判斷是否有重複值。", "負數的正負號可能在登記時消失。");
-            case ANAGRAM -> new Counterexample(p, 0, 1, "拼出 s，與 t = aba 比較能否重排。", "總數相同還要核對每個字母。");
+            case ANAGRAM -> new Counterexample(p, 0, 1, "拼出一段字母，看看能不能重排成 aba。", "總數相同還要核對每個字母。");
             case TOP -> new Counterexample(p, 0, 1, "只取一個最常見的值，第一名不可平手。", "讓最常見和最少見的是不同值。");
             case HASH -> new Counterexample(p, 0, 1, "目標 4，恰有一對不同位置的解。", "字典存的是座位還是能量？");
         };

@@ -4,21 +4,14 @@ import androidx.core.content.edit
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,57 +62,6 @@ internal fun CaseChoice(label: String, selected: Boolean, click: () -> Unit) {
             Text(if (selected) "◆" else "◇", Modifier.clearAndSetSemantics { }, color = edge, style = MaterialTheme.typography.titleMedium)
             Text(label, color = Paper, style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun ChapterPane(modifier: Modifier, scroll: ScrollState, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-}
-
-@Composable
-internal fun CaseLayout(split: PaneSplit?, caseId: String, title: String, exit: () -> Unit,
-    evidence: @Composable ColumnScope.() -> Unit, decisions: @Composable ColumnScope.() -> Unit) {
-    key(caseId) {
-        var commanding by rememberSaveable { mutableStateOf(false) }
-        val scoutScroll = rememberScrollState()
-        val commandScroll = rememberScrollState()
-        val market = caseId == "market" || caseId == "friction"
-        val accent = if (market) Amber else Mint
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(PanelRaised).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = exit) { Text(if (market) "‹ 副本" else "‹ 主線", color = accent) }
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold, color = Paper)
-            }
-            HorizontalDivider(color = Line)
-            if (split == null) {
-                // Each tab keeps its position while the player cross-checks a trace or folds the device.
-                ChapterPane(Modifier.weight(1f).fillMaxWidth(), if (commanding) commandScroll else scoutScroll) {
-                    if (commanding) decisions() else evidence()
-                }
-                HorizontalDivider(color = Line)
-                Row(Modifier.fillMaxWidth().selectableGroup().background(Panel)) {
-                    val labels = if (market) listOf("盤面偵察", "交易指令") else listOf("戰場偵察", "戰術指令")
-                    labels.forEachIndexed { i, label ->
-                        val selected = commanding == (i == 1)
-                        Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) { commanding = i == 1 },
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.width(44.dp).height(3.dp).background(if (selected) accent else Panel))
-                            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                                Text(label, color = if (selected) accent else Muted,
-                                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            } else Row(Modifier.fillMaxSize()) {
-                ChapterPane(Modifier.width(split.left.dp).fillMaxHeight(), scoutScroll, evidence)
-                Spacer(Modifier.width(split.gap.dp).fillMaxHeight().background(Ink))
-                ChapterPane(Modifier.weight(1f).fillMaxHeight(), commandScroll, decisions)
-            }
         }
     }
 }

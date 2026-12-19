@@ -139,14 +139,17 @@ private fun TutorialMoe(answers: Map<String, String>, act: (String, String) -> U
         act(TutorialPractice.MOE_HYPOTHESIS, it)
     }
     if (answers[TutorialPractice.MOE_HYPOTHESIS].isNullOrBlank()) return
-    PracticeOptions("行動 · 先改哪個變因？",
-        MoeCase.Intervention.entries.map { it.name to it.label }, answers[TutorialPractice.MOE_ACTION]) {
-        act(TutorialPractice.MOE_ACTION, it)
-    }
-    PracticeSubmit("判定推斷與行動", TutorialPractice.canSubmit(2, answers)) {
-        act(TutorialPractice.MOE_SUBMIT, "yes")
-    }
     val verdict = TutorialPractice.moeVerdict(answers)
+    val actions = if (verdict == null) Modifier.practiceReveal(TutorialPractice.MOE_HYPOTHESIS) else Modifier
+    Column(actions, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PracticeOptions("行動 · 先改哪個變因？",
+            MoeCase.Intervention.entries.map { it.name to it.label }, answers[TutorialPractice.MOE_ACTION]) {
+            act(TutorialPractice.MOE_ACTION, it)
+        }
+        PracticeSubmit("判定推斷與行動", TutorialPractice.canSubmit(2, answers)) {
+            act(TutorialPractice.MOE_SUBMIT, "yes")
+        }
+    }
     if (verdict != null) {
         PracticeCard(if (verdict.unlocked()) "證據支持這次推斷" else "回到原始追蹤",
             accent = if (verdict.unlocked()) Mint else Amber, modifier = Modifier.practiceReveal(verdict)) {
@@ -234,30 +237,35 @@ private fun TutorialMarket(answers: Map<String, String>, briefingComplete: Boole
         act(TutorialPractice.MARKET_JUDGMENT, it)
     }
     if (answers[TutorialPractice.MARKET_JUDGMENT].isNullOrBlank()) return
-    PracticeOptions("次日開盤的操作", MarketCase.Trade.entries.map { it.name to it.label },
-        answers[TutorialPractice.MARKET_TRADE]) {
-        act(TutorialPractice.MARKET_TRADE, it)
-    }
-    PracticeSubmit("結算市場練習", TutorialPractice.canSubmit(4, answers)) {
-        act(TutorialPractice.MARKET_SUBMIT, "yes")
-    }
     val result = TutorialPractice.marketResult(answers)
-    if (result != null) {
-        PracticeCard("盤面已揭曉", badge = "raid", accent = Amber, modifier = Modifier.practiceReveal(result)) {
-            val first = result.marks().first().candle()
-            val end = result.marks().last().candle()
-            PracticeCopy("${first.date()} 日內低點 ${marketUsdt(first.lowCents())} USDT。")
-            Text("${end.date()} 收盤 ${marketUsdt(end.closeCents())} USDT",
-                color = Paper, style = MaterialTheme.typography.bodyMedium)
-            Text("滑價 ${marketUsdt(result.slippageCents())}  ＋  費用 ${marketUsdt(result.feeCents())} USDT",
-                color = Paper, style = MaterialTheme.typography.bodyMedium)
-            Text("結算損益 ${marketUsdt(result.pnlCents())} USDT　最大回撤 ${marketPercent(result.drawdownBp())}", color = Amber,
-                style = MaterialTheme.typography.labelLarge)
+    val actions = if (result == null) Modifier.practiceReveal(TutorialPractice.MARKET_JUDGMENT) else Modifier
+    Column(actions, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PracticeOptions("次日開盤的操作", MarketCase.Trade.entries.map { it.name to it.label },
+            answers[TutorialPractice.MARKET_TRADE]) {
+            act(TutorialPractice.MARKET_TRADE, it)
         }
-        PracticeOptions("本次滑價與費用合計？",
-            TutorialPractice.costOptions(answers).map { it.toString() to "${marketUsdt(it)} USDT" },
-            answers[TutorialPractice.MARKET_COST], shortLabels = true) {
-            act(TutorialPractice.MARKET_COST, it)
+        PracticeSubmit("結算市場練習", TutorialPractice.canSubmit(4, answers)) {
+            act(TutorialPractice.MARKET_SUBMIT, "yes")
+        }
+    }
+    if (result != null) {
+        Column(Modifier.practiceReveal(result), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PracticeCard("盤面已揭曉", badge = "raid", accent = Amber) {
+                val first = result.marks().first().candle()
+                val end = result.marks().last().candle()
+                PracticeCopy("${first.date()} 日內低點 ${marketUsdt(first.lowCents())} USDT。")
+                Text("${end.date()} 收盤 ${marketUsdt(end.closeCents())} USDT",
+                    color = Paper, style = MaterialTheme.typography.bodyMedium)
+                Text("滑價 ${marketUsdt(result.slippageCents())}  ＋  費用 ${marketUsdt(result.feeCents())} USDT",
+                    color = Paper, style = MaterialTheme.typography.bodyMedium)
+                Text("結算損益 ${marketUsdt(result.pnlCents())} USDT　最大回撤 ${marketPercent(result.drawdownBp())}", color = Amber,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+            PracticeOptions("本次滑價與費用合計？",
+                TutorialPractice.costOptions(answers).map { it.toString() to "${marketUsdt(it)} USDT" },
+                answers[TutorialPractice.MARKET_COST], shortLabels = true) {
+                act(TutorialPractice.MARKET_COST, it)
+            }
         }
         val feedback = TutorialPractice.feedback(4, answers)
         if (feedback.isNotBlank()) {

@@ -97,7 +97,7 @@ private fun TowerMap(split: PaneSplit?, book: CaseBook, trial: TowerTrial, exit:
                 }
             }
         } else {
-            Lesson("星星是練習紀錄", "一星猜對輸出，二星通過整組測資，三星通過變化題，四星代表變化題首次無提示答對。口說自行對照，這裡只記錄遊戲內的成果。")
+            Lesson("星星是練習紀錄", "一星解對眼前的題目，二星策略通過整組測資，三星通過變化題，四星代表變化題首次無提示答對。口說自行對照，這裡只記錄遊戲內的成果。")
             Text("已找出反例　$cracks / 10", color = Mint, fontWeight = FontWeight.Bold)
             if (retry != null) TowerAction("複習 ${retry.id}・${retry.skill}") { move(retry.id) }
         }

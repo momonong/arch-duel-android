@@ -2,6 +2,7 @@ package me.momonong.archduel
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,8 +38,16 @@ private val gem = listOf(
 @Composable
 internal fun QuestVista(vista: Vista, success: Boolean, modifier: Modifier, boss: Boolean = false,
                         pulse: Int = 0) {
-    val cycle = rememberInfiniteTransition(label = "環境光")
-    val time by cycle.animateFloat(0f, 1f, infiniteRepeatable(tween(5400, easing = LinearEasing)), label = "燈火")
+    // One short pixel-art sequence on entry. Idle boards do not request any more frames.
+    var frame by remember(vista) { mutableIntStateOf(0) }
+    LaunchedEffect(vista) {
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            repeat(32) {
+                kotlinx.coroutines.delay(80)
+                frame = (it + 1) % 32
+            }
+        }
+    }
     val burst = remember { Animatable(1f) }
     LaunchedEffect(success, pulse) {
         if (success || pulse > 0) {
@@ -50,6 +59,7 @@ internal fun QuestVista(vista: Vista, success: Boolean, modifier: Modifier, boss
         val u = min(size.height / 44f, size.width / 82f)
         val width = (size.width / u).roundToInt()
         val base = (size.height / u).roundToInt() - 5
+        val time = frame / 32f
         val phase = 2 * PI * time
         val tick = (time * 40).toInt()
         val ink = Color(0xFF101C35)
@@ -236,6 +246,18 @@ internal fun QuestLayout(split: PaneSplit?, heading: String, back: () -> Unit, b
                 play()
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), content = footer)
+        }
+    }
+}
+
+@Composable
+internal fun Journey(current: Int, phases: List<String> = listOf("調查", "決策", "回放")) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        phases.forEachIndexed { index, label ->
+            Text((if (index < current) "✓" else (index+1).toString()) + "　" + label,
+                Modifier.weight(1f).background(if (index == current) Mint else PanelRaised,
+                    MaterialTheme.shapes.small).padding(7.dp), color = if (index == current) Panel else Muted,
+                style = MaterialTheme.typography.labelLarge, fontWeight = if (index == current) FontWeight.Bold else null)
         }
     }
 }

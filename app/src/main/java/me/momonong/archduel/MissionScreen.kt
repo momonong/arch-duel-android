@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,10 +33,12 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
         book["$id.step"] == "plan" -> 1
         else -> 0
     }
+    val thinking = page == 0 && citation >= 0 && book["$id.step"] == "think"
+    fun previousPage() = book.put("$id.step", if (page == 1) "think" else "inspect")
     val pass = page == 2 && m.passed(citation, prediction, action)
     val feedback = rememberFeedback()
     val leave = { open(ChapterScreen.LOBBY) }
-    BackHandler(enabled = page == 1) { book.put("$id.step", "inspect") }
+    BackHandler(enabled = page == 1 || thinking, onBack = ::previousPage)
     val market = m.market()
     val previous = book["$id.previous"].toIntOrNull()?.takeIf { it in m.actions.indices }
     val next = when (m) {
@@ -51,24 +52,24 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
         feedback(false)
     }
     fun retry() {
-        book.putAll("$id.previous" to action.toString(), "$id.step" to "inspect")
+        val step = when {
+            pass || !m.sourceOk(citation) -> "inspect"
+            !m.diagnosisOk(prediction) -> "think"
+            else -> "plan"
+        }
+        book.putAll("$id.previous" to action.toString(), "$id.step" to step)
     }
-    key(m, page) {
-        QuestLayout(split, "${m.code}　${m.title}", leave, if (market) "市集" else "營地", scene = {
-            if (page != 1 || split != null) QuestVista(if (market) Vista.PORT else Vista.LENS,
+    key(m, page, thinking) {
+        QuestLayout(split, "${m.code}　${m.title}", leave, if (market) "投資" else "AI", scene = {
+            if (page != 1 && !thinking || split != null) QuestVista(if (market) Vista.PORT else Vista.LENS,
                 pass, Modifier.fillMaxWidth().height(if (split == null) 95.dp else 136.dp), pulse = if (page == 2) 1 else 0)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("1　調查", "2　決策", "3　回放").forEachIndexed { i, name ->
-                    Text(name, Modifier.weight(1f).background(if (i == page) (if (market) Amber else Mint) else PanelRaised,
-                        MaterialTheme.shapes.small).padding(7.dp), color = if (i == page) Panel else Muted,
-                        style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            Journey(page)
             when (page) {
                 0 -> {
                     Text(m.objective, fontWeight = FontWeight.Bold)
                     Lesson(if (market) "虛構行情・${m.topic}" else "檢測手冊・${m.topic}", m.briefing)
-                    if (market) LoadoutCheck(m, book)
+                    if (thinking) Lesson("你選的證據", m.evidence[citation])
+                    if (market && thinking) LoadoutCheck(m, book)
                 }
                 1 -> {
                     Text(m.objective, fontWeight = FontWeight.Bold)
@@ -77,14 +78,22 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
                         Text(HarborReplay.terms(m), color = Muted, style = MaterialTheme.typography.bodyMedium)
                         Text("合成回放，鎖單後才揭露後市。", color = Amber)
                     }
-                    if (split != null) Lesson("已引用", m.evidence[citation])
+                    if (split != null) Lesson("已選紀錄", m.evidence[citation])
                 }
                 else -> {
                     Text(if (pass) "取得徽章・${m.reward}" else "尚未過關・保留本次紀錄",
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = FontWeight.Bold,
                         color = if (pass) Mint else Coral, style = MaterialTheme.typography.titleLarge)
                     Text(m.actions[action], fontWeight = FontWeight.Bold)
-                    if (market) LedgerCard(HarborReplay.play(m, action))
+                    if (market) {
+                        val outcome = HarborReplay.play(m, action)
+                        Text(when {
+                            outcome.compliant() && outcome.net() < 0 -> "這筆雖然虧損，仍照事前規則執行。"
+                            !outcome.compliant() && outcome.net() > 0 -> "賺錢了，但違反事先訂好的規則。"
+                            else -> "先檢查決策過程，再看淨額與回撤。"
+                        }, color = if (outcome.compliant()) Mint else Coral)
+                        LedgerCard(outcome)
+                    }
                     else {
                         val result = VisionReplay.play(m, action)
                         Lesson(result.metric(), result.report())
@@ -96,15 +105,19 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
         }, play = {
             when (page) {
                 0 -> {
-                    Text("選一份能判斷任務的證據", fontWeight = FontWeight.Bold)
-                    m.evidence.forEachIndexed { i, clue ->
-                        CaseChoice(clue, citation == i) { pick("citation", m.sourceId(i)) }
+                    if (thinking) {
+                        Text(m.question, fontWeight = FontWeight.Bold)
+                        m.hypotheses.forEachIndexed { i, idea ->
+                            CaseChoice(idea, prediction == i) { pick("think", i.toString()) }
+                        }
+                    } else {
+                        Text("點選一份最能回答這個問題的紀錄", color = Mint)
+                        Text(m.question, fontWeight = FontWeight.Bold)
+                        m.evidence.forEachIndexed { i, clue ->
+                            CaseChoice(clue, citation == i) { pick("citation", m.sourceId(i)) }
+                        }
                     }
-                    Text(m.question, fontWeight = FontWeight.Bold)
-                    m.hypotheses.forEachIndexed { i, idea ->
-                        CaseChoice(idea, prediction == i) { pick("think", i.toString()) }
-                    }
-                    CaseSources(id, book)
+                    MentorTip(m)
                 }
                 1 -> {
                     Text("你的判讀　${m.hypotheses[prediction]}", color = Mint, fontWeight = FontWeight.Bold)
@@ -122,17 +135,28 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
                         Text((if (ok) "✓ " else "× ") + name, color = if (ok) Mint else Coral,
                             fontWeight = FontWeight.Bold)
                     }
-                    Lesson("值班員的回信", m.lesson)
+                    Lesson(when {
+                        pass -> "下次遇到類似情況"
+                        !m.sourceOk(citation) -> "先換一份證據"
+                        !m.diagnosisOk(prediction) -> "回去修正判讀"
+                        else -> "保留判讀，換個行動"
+                    }, m.lesson)
                     if (previous != null) {
                         val summary = if (market) HarborReplay.play(m, previous).summary() else VisionReplay.play(m, previous).metric()
                         Text("前次配置　${m.actions[previous]}\n$summary", color = Amber)
                     }
                     if (market) {
-                        Text("同一盤換個指令", fontWeight = FontWeight.Bold)
+                        var compare by rememberSaveable { mutableIntStateOf(-1) }
+                        Text("如果當時這樣做？點一筆比較，不會改寫原單。", fontWeight = FontWeight.Bold)
                         m.actions.forEachIndexed { i, label ->
                             if (i != action) {
-                                val other = HarborReplay.play(m, i)
-                                Text("$label　${other.summary()}", style = MaterialTheme.typography.bodyMedium)
+                                CaseChoice(label, compare == i) { compare = if (compare == i) -1 else i }
+                                if (compare == i) {
+                                    val other = HarborReplay.play(m, i)
+                                    Lesson(if (other.compliant()) "符合原規則" else "偏離原規則",
+                                        "原單　" + HarborReplay.play(m, action).summary() + "\n改單　" + other.summary())
+                                    LedgerCard(other)
+                                }
                             }
                         }
                     }
@@ -142,11 +166,11 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
             }
         }, footer = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (page == 1) TextButton({ book.put("$id.step", "inspect") }) { Text("回調查") }
-                val enabled = when (page) { 0 -> ready; 1 -> action >= 0; else -> true }
+                if (page == 1 || thinking) TextButton(::previousPage) { Text(if (thinking) "換證據" else "回判讀") }
+                val enabled = when (page) { 0 -> if (thinking) ready else citation >= 0; 1 -> action >= 0; else -> true }
                 Button(onClick = {
                     when (page) {
-                        0 -> book.put("$id.step", "plan")
+                        0 -> book.put("$id.step", if (thinking) "plan" else "think")
                         1 -> {
                             val success = m.passed(citation, prediction, action)
                             book.putAll("$id.step" to "report", "$id.cleared" to if (success) "yes" else book["$id.cleared"])
@@ -156,14 +180,36 @@ internal fun MissionScreen(split: PaneSplit?, book: CaseBook, m: Mission, open: 
                     }
                 }, Modifier.weight(1f).heightIn(min = 50.dp), enabled = enabled) {
                     Text(when (page) {
-                        0 -> if (ready) "帶著證據做決策" else "先選證據和判讀"
-                        1 -> if (market) "鎖單・揭曉後市" else "鎖定配置・執行"
-                        else -> if (!pass) "回到調查・重試" else if (next == ChapterScreen.LOBBY) "回章節大廳" else "下一站・${next.title}"
+                        0 -> when {
+                            !thinking -> if (citation < 0) "先點一份紀錄" else "用這份紀錄判讀"
+                            !ready -> "先選一種判讀"
+                            else -> "帶著判讀做決策"
+                        }
+                        1 -> if (action < 0) (if (market) "先選交易指令" else "先點選一組配置") else if (market) "鎖單・揭曉後市" else "鎖定配置・執行"
+                        else -> if (!pass) "依提示修正" else if (next == ChapterScreen.LOBBY) "回章節大廳" else "下一站・${next.title}"
                     })
                 }
             }
         })
     }
+}
+
+@Composable
+private fun MentorTip(m: Mission) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起提示" else "看不懂？帶我算第一步") }
+    if (expanded) Lesson("先看一件事", when (m) {
+        Mission.SPATIAL -> "把步長想成腳步。從 0 每次走兩格，只會踩到 0 和 2。試著找出沒踩到的刮痕。"
+        Mission.KERNEL -> "把 10001 和 01110 上下對齊，兩邊同時有 1 的位置才有貢獻。再試一張近距離試片。"
+        Mission.SKIP -> "梯度是訓練時往回傳的訊號。先找讓訊號傳回去的路，再找把細小輪廓送到輸出的路。"
+        Mission.DETECTION -> "把兩個中心的座標各除以 16，再捨去小數。若得到同一格，第二名在門檻檢查前已經出局。"
+        Mission.OSCILLATION -> "先看 108 到 106，跌幅算 2。再看 106 到 107，漲幅算 1。兩盤都算完後再比前兩次低點。"
+        Mission.INSTITUTION -> "把買進當正、賣出當負。外資是 2,400 減 1,700。還要加上投信與自營商兩種交易。"
+        Mission.VALUATION -> "先算毛利 120 減 84，再除以 120。比本益比時，兩邊都用近四季每股獲利。"
+        Mission.NEWS -> "先比較公告與昨天的預期。原本預計衰退 20%，只衰退 15%，就比預期好 5 個百分點。"
+        Mission.BACKTEST -> "畫一條時間線。在 16:20 才知道的消息，能回到 13:30 成交嗎？當下能知道三天後誰會退出嗎？"
+        Mission.DRAWDOWN -> "先算漲到 54 時的總資產。現金 5,000 加上 100 股的價值，這才是之後計算回撤的分母。"
+    })
 }
 
 @Composable
