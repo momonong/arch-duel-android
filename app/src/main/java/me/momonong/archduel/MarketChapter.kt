@@ -57,13 +57,13 @@ import me.momonong.archduel.engine.MoeCase
 private const val MARKET = "market"
 
 @Composable
-internal fun MarketChapter(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+internal fun MarketChapter(split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val brief = MissionBrief.CANDLES
-    BriefedMission(brief, split, book) { MarketChapterPlay(split, book, exit) }
+    BriefedMission(brief, split, book) { MarketChapterPlay(split, book, advance, exit) }
 }
 
 @Composable
-private fun MarketChapterPlay(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+private fun MarketChapterPlay(split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val citation = book["market.citation"]
     val judgment = Judgment.entries.firstOrNull { it.name == book["market.judgment"] }
     val trade = Trade.entries.firstOrNull { it.name == book["market.trade"] }
@@ -111,6 +111,7 @@ private fun MarketChapterPlay(split: PaneSplit?, book: CaseBook, exit: () -> Uni
             }, decisions = {
                 if (decision != null && result != null) {
                     MarketOutcome(decision, result, book)
+                    TowerAction("下一站・兩張超賣單", advance)
                     if (split == null) MarketTape(tape, decision.citation(), ::scout, ::cite)
                     OutlinedButton(onClick = ::reset, modifier = Modifier.fillMaxWidth()) { Text("重跑這局") }
                 } else {

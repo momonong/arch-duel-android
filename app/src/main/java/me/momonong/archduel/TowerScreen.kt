@@ -19,9 +19,9 @@ import me.momonong.archduel.engine.TowerTrial
 import me.momonong.archduel.engine.TowerTrial.Room
 import kotlin.random.Random
 
-private const val TRIAL = "tower.0.v1"
-private const val PASSED = "tower.0.passed"
-private val Room.title get() = when (this) {
+internal const val TRIAL = "tower.0.v1"
+internal const val PASSED = "tower.0.passed"
+internal val Room.title get() = when (this) {
     Room.CHESTS -> "守衛的鑰匙"
     Room.HALL -> "寶箱長廊"
     Room.RACE -> "四人的競速場"
@@ -33,7 +33,10 @@ private val Room.title get() = when (this) {
 @Composable
 internal fun TowerEntrance(book: CaseBook, enter: () -> Unit) {
     val trial = TowerTrial.restore(book[TRIAL])
+    val count = me.momonong.archduel.engine.TowerProblem.values().count { book.log(it).stars() >= 2 }
     val caption = when {
+        count > 0 -> "已突破 $count / 10　繼續挑戰"
+        book[PASSED] == "yes" -> "1F 能量石　2F 記憶圖書館"
         trial.room() == Room.CLEAR -> "已通關　重玩或面試練習"
         book[TRIAL].isBlank() -> "冒險者資格試煉"
         else -> "繼續　" + trial.room().title
@@ -42,7 +45,7 @@ internal fun TowerEntrance(book: CaseBook, enter: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TowerSky(Modifier.width(104.dp).height(70.dp), book[PASSED] == "yes")
             Column(Modifier.weight(1f).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("演算法試煉塔  0F", color = Torch, style = MaterialTheme.typography.titleMedium,
+                Text("演算法試煉塔  0–2F", color = Torch, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold)
                 Text(caption, color = Panel, style = MaterialTheme.typography.bodyMedium)
             }
@@ -52,7 +55,7 @@ internal fun TowerEntrance(book: CaseBook, enter: () -> Unit) {
 }
 
 @Composable
-internal fun TowerScreen(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+internal fun GroundFloor(split: PaneSplit?, book: CaseBook, exit: () -> Unit, ascend: () -> Unit) {
     val raw = book[TRIAL]
     val run = remember(raw) { TowerTrial.restore(raw) }
     val room = run.room()
@@ -62,6 +65,7 @@ internal fun TowerScreen(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
             if (next.room() == Room.CLEAR) book.putAll(TRIAL to next.save(), PASSED to "yes")
             else book.put(TRIAL, next.save())
             if (next.solved() && !run.solved()) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            else if (run.order() != next.order()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
     val intro: @Composable () -> Unit = {
@@ -97,7 +101,7 @@ internal fun TowerScreen(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
             Room.RACE -> RaceRoom(run, update)
             Room.PACK -> PackRoom(run, update)
             Room.INTERVIEW -> InterviewRoom(run, update)
-            Room.CLEAR -> TrialReport(update, exit)
+            Room.CLEAR -> TrialReport(update, exit, ascend, run.challenge())
         }
         if (room != Room.CLEAR) {
             if (run.solved()) {
@@ -109,7 +113,7 @@ internal fun TowerScreen(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
                     else -> "領取冒險者徽章"
                 }) { update(run.next()) }
             }
-            TextButton(exit, Modifier.heightIn(min = 48.dp)) { Text("暫停並回大廳") }
+            TextButton(exit, Modifier.heightIn(min = 48.dp)) { Text("暫停並回塔圖") }
         }
     }
     key(room, run.challenge()) {
@@ -151,12 +155,13 @@ internal fun Lesson(title: String, text: String) {
 @Composable
 internal fun Answers(run: TowerTrial, options: List<Pair<String, String>>, hint: String,
     update: (TowerTrial) -> Unit) {
+    val feedback = rememberFeedback()
     var wrong by rememberSaveable { mutableStateOf("") }
     if (wrong.isNotEmpty()) Text(hint, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Coral)
     options.forEach { (value, label) ->
         OutlinedButton(onClick = {
             val checked = run.answer(value)
-            if (checked.solved()) update(checked) else wrong = value
+            if (checked.solved()) update(checked) else { feedback(false); wrong = value }
         }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (wrong == value) Coral else Mint)) {
             Text(label)
@@ -179,7 +184,7 @@ private fun InterviewRoom(run: TowerTrial, update: (TowerTrial) -> Unit) {
 }
 
 @Composable
-private fun TrialReport(update: (TowerTrial) -> Unit, exit: () -> Unit) {
+private fun TrialReport(update: (TowerTrial) -> Unit, exit: () -> Unit, ascend: () -> Unit, challenge: Boolean) {
     var seconds by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(seconds) {
         if (seconds > 0) {
@@ -188,8 +193,9 @@ private fun TrialReport(update: (TowerTrial) -> Unit, exit: () -> Unit) {
         }
     }
     if (seconds == -1) {
-        Lesson("★★☆☆☆　理解概念", "你已練過線性搜尋、Big O、時間與額外空間。下一步是自己說清楚為什麼。")
-        TowerAction("回章節大廳", exit)
+        Lesson(if (challenge) "已通過變化挑戰" else "已完成引導", "你已練過線性搜尋、Big O、時間與額外空間。下一步是自己說清楚為什麼。")
+        TowerAction("登上 1F・走失的信標", ascend)
+        TextButton(exit) { Text("回試煉塔地圖") }
         OutlinedButton({ seconds = 45 }, Modifier.fillMaxWidth()) { Text("英文口說練習・45 秒") }
         OutlinedButton({ update(TowerTrial.challenge(Random.nextInt(5))) }, Modifier.fillMaxWidth()) {
             Text("隨機挑戰・換一批寶箱")

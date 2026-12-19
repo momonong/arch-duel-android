@@ -18,7 +18,7 @@ private val palette = mapOf(
     's' to Color(0xFF46567C), 'w' to Color(0xFFFFF9DE), 'd' to Color(0xFF303555)
 )
 
-private val keeper = listOf(
+internal val keeper = listOf(
     ".......###......", "......#ppv##....", ".....#pvvvvd#...", "....#pvvggd##...",
     "...#pvvvgvd#....", "..#ggggggggg#..g", ".#ppvvvvvvvvd#gy", "#####dgdgd####.r",
     "....#wdddww#...r", "...#pvwwwvvv#..r", "..#pvvwwvvvvd#gr", "..#vvvgwgvvvd#gr",
@@ -39,13 +39,13 @@ private val key = listOf(
     ".....#gy#gggg#", "....#gy#.####.", "..##gy#.......", ".#ggyg#.......",
     "#gy#gg#.......", "#gg###........", ".##..........."
 )
-private val badge = listOf(
+internal val badge = listOf(
     "......gg......",".....gyyg.....",".....gyyg.....","gggggyyyyggggg",
     ".gyyyyyyyyyyg.","..ggyyyyyygg..","...ggyyyygg...","...goyyyyog...",
     "..ggyyggyygg..","..gygg..ggyg..","..gg......gg.."
 )
 
-private fun DrawScope.sprite(rows: List<String>, x: Float, y: Float, unit: Float) {
+internal fun DrawScope.sprite(rows: List<String>, x: Float, y: Float, unit: Float) {
     rows.forEachIndexed { row, line ->
         line.forEachIndexed { column, pixel ->
             palette[pixel]?.let { color ->

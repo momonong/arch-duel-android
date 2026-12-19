@@ -197,7 +197,7 @@ private fun parseDataFeatures(raw: String): Set<Feature> {
 }
 
 @Composable
-internal fun DataChapter(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
+internal fun DataChapter(split: PaneSplit?, book: CaseBook, advance: () -> Unit, exit: () -> Unit) {
     val rows = remember { DataCase.trainRows() }
     val scene = book["baseline.scene"].toIntOrNull()?.coerceIn(0, dataBriefs.size) ?: 0
     val sample = book["baseline.sample"].toIntOrNull()?.takeIf { it in rows.indices }
@@ -286,6 +286,7 @@ internal fun DataChapter(split: PaneSplit?, book: CaseBook, exit: () -> Unit) {
             DataSection.BASELINE -> {
                 if (attempt != null && report != null && original != null) {
                     DataReport(attempt, report, original, book)
+                    if (report.cleared()) TowerAction("下一站・消失的刮痕", advance)
                     OutlinedButton(onClick = { book.put("baseline.attempt", "") },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("重試調整") }
                 } else {

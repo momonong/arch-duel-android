@@ -60,7 +60,8 @@ class ChapterNavigationTest {
 
     @Test fun everyPlayableLessonCanOpenFromItsMapEntry() {
         val playable = CaseLibrary.chapters().flatMap { it.lessons() }.filter { it.playable() }
-        assertEquals(setOf("samples", "reduction", "baseline", "moe", "kv", "market", "friction"),
+        assertEquals(setOf("samples", "reduction", "baseline", "moe", "kv", "market", "friction",
+                "spatial", "kernel", "skip", "detection", "oscillation", "institution", "valuation", "news-impact", "backtest", "drawdown"),
             playable.map { it.id() }.toSet())
         assertEquals(playable.map { it.screenId() }, playable.map { ChapterScreen.fromId(it.screenId())?.id })
     }

@@ -36,7 +36,8 @@ public class CaseLibraryTest {
             }
         }
         for (int n = 1; n <= 8; n++) assertTrue(chapters.contains("ch" + n));
-        assertEquals(new HashSet<>(Arrays.asList("samples", "reduction", "baseline", "moe", "kv", "market", "friction")), playable);
+        assertEquals(new HashSet<>(Arrays.asList("samples", "reduction", "baseline", "moe", "kv", "market", "friction",
+                "spatial", "kernel", "skip", "detection", "oscillation", "institution", "valuation", "news-impact", "backtest", "drawdown")), playable);
         assertEquals("moe-router", CaseLibrary.lesson("moe").presetId());
     }
 
@@ -48,7 +49,8 @@ public class CaseLibraryTest {
             assertEquals("baseline", lesson.screenId());
         }
         assertEquals(DataCase.STARTER_PRESET.id(), CaseLibrary.lesson("baseline").presetId());
-        assertEquals("", CaseLibrary.lesson("spatial").screenId());
+        assertEquals("spatial", CaseLibrary.lesson("spatial").screenId());
+        assertEquals("", CaseLibrary.lesson("rnn").screenId());
         assertEquals("moe", CaseLibrary.lesson("moe").screenId());
     }
 

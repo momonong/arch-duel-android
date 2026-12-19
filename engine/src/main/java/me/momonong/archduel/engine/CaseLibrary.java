@@ -31,10 +31,10 @@ public final class CaseLibrary {
             new Lesson("reduction", "比較維度與降維", true, "", "baseline"),
             new Lesson("baseline", "驗證 Baseline", true, DataCase.STARTER_PRESET.id())),
         chapter("ch2", Track.SYSTEMS, "視覺骨幹與空間特徵",
-            planned("spatial", "Feature Map 的 H × W 與通道 C"),
-            planned("kernel", "3×3 堆疊、大核與感受野"),
-            planned("skip", "ResNet 殘差流與 U-Net 跳接"),
-            planned("detection", "物件偵測網格與 Detection Head")),
+            new Lesson("spatial", "Feature Map 的 H × W 與通道 C", true, ""),
+            new Lesson("kernel", "3×3 堆疊、大核與感受野", true, ""),
+            new Lesson("skip", "ResNet 殘差流與 U-Net 跳接", true, ""),
+            new Lesson("detection", "物件偵測網格與 Detection Head", true, "")),
         chapter("ch3", Track.SYSTEMS, "Transformer 與現代 LLM",
             planned("rnn", "RNN 序列依賴與平行化"),
             planned("attention", "從 Q、K、V 到多頭注意力 MHA"),
@@ -66,15 +66,15 @@ public final class CaseLibrary {
             planned("triage", "跨層混合問題診斷")),
         chapter("tape", Track.MARKET, "盤面與籌碼",
             new Lesson("market", "K 線收盤前後的賣壓", true, ""),
-            planned("oscillation", "超買、超賣與震盪"),
-            planned("institution", "三大法人買賣超與籌碼流向")),
+            new Lesson("oscillation", "超買、超賣與震盪", true, ""),
+            new Lesson("institution", "三大法人買賣超與籌碼流向", true, "")),
         chapter("news", Track.MARKET, "基本面與消息面",
-            planned("valuation", "營收、毛利與估值體檢"),
-            planned("news-impact", "利多出盡與利空鈍化")),
+            new Lesson("valuation", "營收、毛利與估值體檢", true, ""),
+            new Lesson("news-impact", "利多出盡與利空鈍化", true, "")),
         chapter("risk", Track.MARKET, "量化與風控",
             new Lesson("friction", "換手成本戰", true, ""),
-            planned("backtest", "拆解回測偏誤"),
-            planned("drawdown", "最大回撤與主線模型／MoE 裝備聯動"))
+            new Lesson("backtest", "拆解回測偏誤", true, ""),
+            new Lesson("drawdown", "最大回撤與主線模型／MoE 裝備聯動", true, ""))
     ));
     public static List<Chapter> chapters() { return CHAPTERS; }
     public static Lesson lesson(String id) {
@@ -92,6 +92,7 @@ public final class CaseLibrary {
             entries.addAll(DataCase.clues());
             entries.addAll(MoeCase.clues());
             entries.addAll(MarketCase.clues());
+            for (Mission mission : Mission.values()) entries.addAll(mission.clues());
             for (FieldMission mission : FieldMission.values()) {
                 List<String> tags = mission == FieldMission.KV ? Arrays.asList("推論", "KV Cache", "容量")
                         : Arrays.asList("交易成本", "滑價", "換手");

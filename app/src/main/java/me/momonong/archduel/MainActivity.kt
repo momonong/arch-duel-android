@@ -24,6 +24,7 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.flow.map
 import me.momonong.archduel.engine.Expedition
+import me.momonong.archduel.engine.Mission
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,10 +101,14 @@ class MainActivity : ComponentActivity() {
                         } else screenState.SaveableStateProvider(navigation.screen.id) {
                             when (navigation.screen) {
                                 ChapterScreen.TOWER -> TowerScreen(split, book) { open(ChapterScreen.LOBBY) }
-                                ChapterScreen.BASELINE -> DataChapter(split, book) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.BASELINE -> DataChapter(split, book, { open(ChapterScreen.SPATIAL) }) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.SPATIAL, ChapterScreen.KERNEL, ChapterScreen.SKIP, ChapterScreen.DETECTION,
+                                ChapterScreen.OSCILLATION, ChapterScreen.INSTITUTION, ChapterScreen.VALUATION,
+                                ChapterScreen.NEWS, ChapterScreen.BACKTEST, ChapterScreen.DRAWDOWN ->
+                                    MissionScreen(split, book, requireNotNull(Mission.find(navigation.screen.id)), open)
                                 ChapterScreen.MOE -> MoeChapter(split, book) { open(ChapterScreen.LOBBY) }
-                                ChapterScreen.MARKET -> MarketChapter(split, book) { open(ChapterScreen.LOBBY) }
-                                ChapterScreen.KV, ChapterScreen.FRICTION -> FieldChapter(navigation.screen.id, split, book) {
+                                ChapterScreen.MARKET -> MarketChapter(split, book, { open(ChapterScreen.OSCILLATION) }) { open(ChapterScreen.LOBBY) }
+                                ChapterScreen.KV, ChapterScreen.FRICTION -> FieldChapter(navigation.screen.id, split, book, { open(ChapterScreen.BACKTEST) }) {
                                     open(ChapterScreen.LOBBY)
                                 }
                                 ChapterScreen.EXPEDITION -> ExpeditionScreen(route, split) { next ->
@@ -136,6 +141,16 @@ internal enum class ChapterScreen(val id: String, val title: String) {
     LOBBY("cases", "章節大廳"),
     TOWER("tower", "演算法試煉塔"),
     BASELINE("baseline", "資料、降維與 Baseline"),
+    SPATIAL("spatial", "消失的刮痕"),
+    KERNEL("kernel", "封條兩端"),
+    SKIP("skip", "接回消失的邊"),
+    DETECTION("detection", "一格兩張工單"),
+    OSCILLATION("oscillation", "兩張超賣單"),
+    INSTITUTION("institution", "誰在買進"),
+    VALUATION("valuation", "營收創高之後"),
+    NEWS("news-impact", "鐘響後的公告"),
+    BACKTEST("backtest", "倒流的獲利"),
+    DRAWDOWN("drawdown", "風暴前的峰值"),
     MOE("moe", "MoE 專家佇列"),
     KV("kv", "KV Cache 容量戰"),
     MARKET("market", "K 線賣壓"),
