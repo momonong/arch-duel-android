@@ -50,6 +50,16 @@ class ChapterNavigationTest {
         assertEquals(lobby, resumed.open(ChapterScreen.LOBBY))
     }
 
+    @Test fun playableWorldsResumeWithoutDisplacingTheLastCampaignCase() {
+        val home = ChapterNavigation(ChapterScreen.LOBBY, ChapterScreen.KV)
+        for (id in listOf("flower-mill", "port-fund", "rune-vault")) {
+            val restored = ChapterNavigation.restore(id, "kv", false, false)
+            assertEquals(id, restored.screen.id)
+            assertEquals(home.open(restored.screen), restored)
+            assertEquals(home, restored.open(ChapterScreen.LOBBY))
+        }
+    }
+
     @Test fun fieldChaptersHaveSeparatePersistentRoutes() {
         val kv = ChapterNavigation.restore("kv", "", false, false)
         val friction = kv.open(ChapterScreen.FRICTION).open(ChapterScreen.LOBBY)
