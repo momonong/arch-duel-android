@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
             val navigation = ChapterNavigation.restore(book["screen"], book["recentMode"], legacyExpedition, hasLegacyDuel)
             val open: (ChapterScreen) -> Unit = { destination ->
                 val next = navigation.open(destination)
+                if (destination.isWorld) book.put("world.last", destination.id)
                 book.putAll("screen" to next.screen.id, "recentMode" to next.recent?.id.orEmpty())
                 if (destination == ChapterScreen.DUEL || destination == ChapterScreen.EXPEDITION) {
                     progress.selectExpedition(destination == ChapterScreen.EXPEDITION)
@@ -78,12 +79,14 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 ArchDuelTheme {
                     GameFrame(hinge, modeControl = {
-                        if (!drill.active && !tutorial.active && navigation.screen != ChapterScreen.LOBBY) {
+                        if (!drill.active && !tutorial.active && navigation.screen != ChapterScreen.LOBBY && !navigation.screen.isWorld) {
                             TextButton(onClick = { open(ChapterScreen.LOBBY) }) { Text("章節") }
                         }
                     }, updateControl = {
                         UpdateControl(updates, vibration,
                             setVibration = { book.put("settings.vibration", if (it) "on" else "off") },
+                            sounds = book["settings.worldSounds"] == "on",
+                            setSounds = { book.put("settings.worldSounds", if (it) "on" else "off") },
                             highlightSettings = !drill.active && tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
                             onSettingsOpened = { if (!drill.active) tutorial.markSettingsSeen() },
                             startDrill = drill::enter,
@@ -94,6 +97,10 @@ class MainActivity : ComponentActivity() {
                                 drill.leave()
                                 if (tutorial.active) tutorial.skip()
                                 if (navigation.screen != ChapterScreen.LOBBY) open(ChapterScreen.LOBBY)
+                            }, enterMill = {
+                                drill.leave()
+                                if (tutorial.active) tutorial.skip()
+                                open(ChapterScreen.MILL)
                             }, begin = {
                                 drill.leave()
                                 if (tutorial.active) tutorial.skip()
@@ -105,6 +112,9 @@ class MainActivity : ComponentActivity() {
                                 openMain = { open(ChapterScreen.BASELINE) }, openMarket = { open(ChapterScreen.MARKET) })
                         } else screenState.SaveableStateProvider(navigation.screen.id) {
                             when (navigation.screen) {
+                                ChapterScreen.MILL -> FlowerWorld(split, book, open)
+                                ChapterScreen.FUND -> HarborWorld(split, book, open)
+                                ChapterScreen.VAULT -> RuneWorld(split, book, open)
                                 ChapterScreen.TOWER -> TowerScreen(split, book) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.BASELINE -> DataChapter(split, book, { open(ChapterScreen.SPATIAL) }) { open(ChapterScreen.LOBBY) }
                                 ChapterScreen.SPATIAL, ChapterScreen.KERNEL, ChapterScreen.SKIP, ChapterScreen.DETECTION,
@@ -144,6 +154,9 @@ private object SilentHaptics : HapticFeedback {
 
 internal enum class ChapterScreen(val id: String, val title: String) {
     LOBBY("cases", "章節大廳"),
+    MILL("flower-mill", "花房自動線"),
+    FUND("port-fund", "港口五日市"),
+    VAULT("rune-vault", "雙石地城"),
     TOWER("tower", "演算法試煉塔"),
     BASELINE("baseline", "資料、降維與 Baseline"),
     SPATIAL("spatial", "消失的刮痕"),
@@ -163,7 +176,8 @@ internal enum class ChapterScreen(val id: String, val title: String) {
     DUEL("duel", "防守對戰"),
     EXPEDITION("expedition", "事件遠征");
 
-    val isCampaign get() = this != LOBBY && this != TOWER
+    val isWorld get() = this == MILL || this == FUND || this == VAULT
+    val isCampaign get() = this != LOBBY && this != TOWER && !isWorld
 
     companion object {
         fun fromId(id: String) = entries.firstOrNull { it.id == id }

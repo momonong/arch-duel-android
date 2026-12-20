@@ -89,6 +89,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
 @Composable
 internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibration: (Boolean) -> Unit,
+    sounds: Boolean, setSounds: (Boolean) -> Unit,
     highlightSettings: Boolean, onSettingsOpened: () -> Unit, startDrill: () -> Unit, replayTutorial: () -> Unit) {
     val state = model.state
     val ctx = LocalContext.current
@@ -128,6 +129,12 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("操作震動", Modifier.weight(1f), color = Paper)
                     Switch(checked = vibration, onCheckedChange = null)
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(sounds, role = Role.Switch, onValueChange = setSounds),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("副本音效", Modifier.weight(1f), color = Paper)
+                    Switch(checked = sounds, onCheckedChange = null)
                 }
                 OutlinedButton(onClick = { open = false; startDrill() }, modifier = Modifier.fillMaxWidth()) {
                     Text("第 0 關・新手帶跑")

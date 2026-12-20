@@ -102,18 +102,16 @@ private val WorldRegion.badge: String get() = when (this) {
 internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: ChapterScreen?,
     hasDuelSave: Boolean, hasRouteSave: Boolean, open: (ChapterScreen) -> Unit, startDrill: () -> Unit) {
     var showingMap by rememberSaveable { mutableStateOf(false) }
-    var regionName by rememberSaveable {
-        mutableStateOf(if (marketStages.any { it.screen == recent }) WorldRegion.MARKET.name else WorldRegion.CAMP.name)
-    }
+    val region = WorldRegion.entries.firstOrNull { it.world.id == book["world.last"] }
+        ?: if (marketStages.any { it.screen == recent }) WorldRegion.MARKET else WorldRegion.CAMP
     var mainStop by rememberSaveable { mutableStateOf(mainChapters.first().id()) }
     var marketStop by rememberSaveable { mutableStateOf(marketChapters.first().id()) }
-    val region = WorldRegion.entries.firstOrNull { it.name == regionName } ?: WorldRegion.CAMP
     val stagesScroll = rememberScrollState()
     val mapScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val selectRegion: (WorldRegion) -> Unit = { destination ->
         if (region != destination) {
-            regionName = destination.name
+            book.put("world.last", destination.world.id)
             scope.launch {
                 stagesScroll.scrollTo(0)
                 mapScroll.scrollTo(0)
@@ -151,7 +149,7 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
     }
     val stages: @Composable (Modifier) -> Unit = { pane ->
         Column(pane.verticalScroll(stagesScroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LobbyHero(region, recent, selectRegion, open, startDrill)
+            LobbyHero(region, book, recent, selectRegion, open, startDrill)
             val availableStages = when (region) {
                 WorldRegion.CAMP -> mainStages
                 WorldRegion.MARKET -> marketStages
@@ -212,22 +210,24 @@ internal fun ChapterDirectory(split: PaneSplit?, book: CaseBook, recent: Chapter
 }
 
 @Composable
-private fun LobbyHero(region: WorldRegion, recent: ChapterScreen?, select: (WorldRegion) -> Unit,
+private fun LobbyHero(region: WorldRegion, book: CaseBook, recent: ChapterScreen?, select: (WorldRegion) -> Unit,
     open: (ChapterScreen) -> Unit, startDrill: () -> Unit) {
     Surface(color = Panel, shape = CutCornerShape(topEnd = 18.dp, bottomStart = 12.dp),
         border = BorderStroke(1.dp, Line)) {
         Column(Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(108.dp)) {
-                WorldPanorama(Modifier.matchParentSize())
+                WorldScene(region, Modifier.matchParentSize(), trophy = book.won(region.world))
                 Surface(Modifier.padding(10.dp).align(Alignment.TopStart),
                     color = Panel, shape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)) {
-                    Text(ChapterScreen.LOBBY.title, Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        .semantics { heading() }, color = Paper, style = MaterialTheme.typography.titleLarge,
+                    val medals = WorldRegion.entries.count { book.won(it.world) }
+                    Text("章節大廳   ★ $medals / 3", Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        .semantics { heading() }, color = Paper, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
                 }
             }
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorldRegionSelector(region, select)
+                WorldPortal(region, book) { open(region.world) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val local = recent?.takeIf { item ->
