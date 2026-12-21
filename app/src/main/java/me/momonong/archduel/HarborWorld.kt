@@ -27,11 +27,18 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
     val game = remember(saved) { PortFund.restore(saved) }
     val trade = game.receipt()
     val feedback = worldFeedback(book)
-    var units by rememberSaveable(saved) { mutableIntStateOf(trade?.units() ?: -1) }
+    val turn = Triple(game.week(), game.orders(), game.reviewing())
+    var units by rememberSaveable(turn) { mutableIntStateOf(game.comparisonUnits()) }
     val selected = units.coerceIn(0, MAX_UNITS)
     val quote = game.preview(selected)
     val storm = game.downside() >= 18
-    var calculator by rememberSaveable(saved) { mutableStateOf(game.week() == 0 && game.day() < 3) }
+    var showGuide by rememberSaveable(turn) { mutableStateOf(game.week() == 0 && game.day() < 3) }
+    val calculator = if (game.challenge()) game.assisted() else showGuide
+    val mode = when {
+        !game.challenge() -> "練習"
+        game.assisted() -> "試算練習"
+        else -> "獨立挑戰"
+    }
     fun change(next: PortFund) {
         val settle = next.receipt()
         feedback(when {
@@ -40,10 +47,10 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
             settle != null -> Cue.HIT
             else -> Cue.TAP
         })
-        book.saveWorld(world, next.encode(), next.success())
+        book.saveWorld(world, next.encode(), next.success(), next.independent())
     }
-    key(saved) {
-        QuestLayout(split, "港口五日市  ·  航線 ${game.week() + 1}", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
+    key(turn) {
+        QuestLayout(split, "港口五日市  ·  $mode ${game.week() + 1}", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
             WorldScene(WorldRegion.MARKET, Modifier.fillMaxWidth().height(125.dp), game.success(),
                 action = selected, crates = if (game.done()) 0 else trade?.units() ?: selected,
                 storm = storm && !game.done())
@@ -66,7 +73,7 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                 trade == null -> {
                     Dispatch(if (storm) "風浪警報　開盤 ${game.opening()} 金" else "港口快訊　開盤 ${game.opening()} 金",
                         "今天每份最多跌 ${game.downside()} 金。收盤自動賣出，每份買賣各收 1 金。選 0 份就休市。", port)
-                    Text(if (calculator) "今天投入幾份？" else "今天換你算，最多可以虧 ${game.riskBudget()} 金",
+                    Text(if (calculator || game.challenge()) "今天投入幾份？" else "今天換你算，最多可以虧 ${game.riskBudget()} 金",
                         fontWeight = FontWeight.Bold)
                     OrderKeys(units) { units = it; feedback(Cue.TAP) }
                     if (units >= 0 && calculator) {
@@ -78,8 +85,10 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                         Text("本金 − 份數 × 最多跌幅 − 來回費　·　買入共 ${quote.debit()} 金",
                             color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else if (!calculator) {
-                        Text("每份可能虧掉的金額，記得把兩次手續費算進去。", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { calculator = true }) { Text("打開風險試算") }
+                        if (!game.challenge()) Text("每份可能虧掉的金額，記得把兩次手續費算進去。", style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick = {
+                            if (game.challenge()) change(game.help()) else showGuide = true
+                        }) { Text(if (game.challenge()) "看風險試算・本週改為練習" else "打開風險試算") }
                     }
                 }
                 else -> {
@@ -93,7 +102,15 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                     Dispatch("$caption　${signed(trade.net())} 金",
                         "開盤 ${trade.open()} → 收盤 ${trade.close()}，${trade.units()} 份扣掉 ${trade.quote().fees()} 金費用。下單時最壞會剩 ${trade.quote().floor()} 金。",
                         if (trade.safe()) Mint else Coral)
-                    Text("換個份數試算，原單不變", color = port, fontWeight = FontWeight.Bold)
+                    val ceiling = game.maxSafeUnits()
+                    val shortage = trade.quote().shortfall()
+                    val impact = when {
+                        ceiling < 0 -> "開盤時就已低於底線。這筆最壞會少 $shortage 金薪水。"
+                        shortage > 0 -> "最壞會少 $shortage 金薪水。當時最多能買 $ceiling 份，本週已超額。"
+                        else -> "當時最多能買 $ceiling 份。你出貨 ${trade.units()} 份，保住了薪水。"
+                    }
+                    Text(impact, color = if (trade.safe()) Mint else Coral, fontWeight = FontWeight.Bold)
+                    Text("同一天改買幾份？試算不改原單", color = port, fontWeight = FontWeight.Bold)
                     OrderKeys(units) { units = it; feedback(Cue.TAP) }
                     val other = game.compare(selected)
                     Text(if (other == null) "當時買不起這個部位。" else
@@ -104,8 +121,8 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
         }, footer = {
             when {
                 game.done() -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorldButton("重跑這週", Muted, Modifier.weight(1f)) { change(PortFund.start(game.week())) }
-                    WorldButton("換一週挑戰", port, Modifier.weight(1f)) { change(game.changeWeek()) }
+                    WorldButton("重跑練習", Muted, Modifier.weight(1f)) { change(game.retry()) }
+                    WorldButton("換週獨立挑戰", port, Modifier.weight(1f)) { change(game.changeWeek()) }
                 }
                 trade == null -> WorldButton(when {
                     units < 0 -> "先選今天的份數"
@@ -165,21 +182,35 @@ private fun BalanceChart(game: PortFund) {
 @Composable
 private fun WeekReport(game: PortFund) {
     val headline = when {
-        game.success() -> "★ 港口掌櫃　委託達成"
+        game.independent() -> "✓ 獨立通過　守住了薪水"
+        game.success() -> "★ 港口掌櫃　練習達成"
         game.breaches() > 0 -> "${game.breaches()} 天押上了薪水"
         else -> "少交了 ${QUOTA - game.volume()} 份船票"
     }
     val advice = when {
         game.breaches() > 0 -> "回看紅點。就算收盤上漲，接單時也得算進可能跌掉的錢和費用。"
         !game.success() -> "只留現金交不了貨。試著把份數分散到每份風險低的日子。"
-        else -> "換一週試試。行情和跌幅上限會改變，照著這週買不一定守得住薪水。"
+        game.independent() -> "你在新行情下自己調整份數。每天都保留了薪水，也交足了船票。"
+        else -> "新的一週風浪會換日子。換週後不開試算、交足船票並天天保住薪水，就算獨立通過。"
     }
     Dispatch(headline, "本週淨額 ${signed(game.cash() - CAPITAL)} 金。$advice", if (game.success()) Mint else Coral)
-    Text("日　份數　　淨額　　最壞餘額", color = Muted)
+    LedgerRow("日", "份數", "淨額", "最壞餘額", "薪水", Muted)
     game.orders().indices.forEach { i ->
         val t = game.trade(i)
-        Text("${i+1}　　${t.units()}　　　${signed(t.net())}　　 ${t.quote().floor()}　${if (t.safe()) "✓" else "超額"}",
-            color = if (t.safe()) Paper else Coral, style = MaterialTheme.typography.bodyMedium)
+        LedgerRow((i+1).toString(), t.units().toString(), signed(t.net()), t.quote().floor().toString(),
+            if (t.safe()) "✓" else "超額", if (t.safe()) Paper else Coral)
     }
     Text("遊戲使用虛構市場與預設跌幅上限。", color = Muted, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun LedgerRow(day: String, units: String, net: String, floor: String, result: String, ink: Color) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val style = MaterialTheme.typography.bodyMedium
+        Text(day, Modifier.weight(.6f), color = ink, style = style)
+        Text(units, Modifier.weight(.9f), color = ink, style = style)
+        Text(net, Modifier.weight(1.1f), color = ink, style = style)
+        Text(floor, Modifier.weight(1.6f), color = ink, style = style)
+        Text(result, Modifier.weight(1f), color = ink, style = style)
+    }
 }

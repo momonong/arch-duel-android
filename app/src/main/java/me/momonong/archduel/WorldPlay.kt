@@ -28,10 +28,15 @@ internal val WorldRegion.tint get() = when (this) {
 
 internal fun CaseBook.won(world: ChapterScreen) = this["world.${world.id}.won"] == "yes"
 internal fun CaseBook.worldSave(world: ChapterScreen) = this["world.${world.id}.run"]
-internal fun CaseBook.saveWorld(world: ChapterScreen, save: String, clear: Boolean) {
-    // Replay keeps the earned star and never writes campaign progress.
+internal fun CaseBook.independent(world: ChapterScreen) = this["world.${world.id}.independent"] == "yes"
+internal fun CaseBook.saveWorld(world: ChapterScreen, save: String, clear: Boolean, independent: Boolean = false) {
+    // Never infer a new achievement from a previous win or erase one on replay.
     val key = "world.${world.id}"
-    if (clear) putAll("$key.run" to save, "$key.won" to "yes") else put("$key.run", save)
+    when {
+        independent -> putAll("$key.run" to save, "$key.won" to "yes", "$key.independent" to "yes")
+        clear -> putAll("$key.run" to save, "$key.won" to "yes")
+        else -> put("$key.run", save)
+    }
 }
 
 @Composable
@@ -39,7 +44,9 @@ internal fun WorldPortal(region: WorldRegion, book: CaseBook, enter: () -> Unit)
     val world = region.world
     val earned = book.won(world)
     val action = if (book.worldSave(world).isEmpty()) "出發" else "繼續"
-    val line = when (region) {
+    val line = if (book.independent(world)) "✓ 已獨立通過新題" else if (earned) {
+        "已完成教學・試試獨立挑戰"
+    } else when (region) {
         WorldRegion.CAMP -> "分六朵花，教機器人接班"
         WorldRegion.MARKET -> "拿一千金幣，守住薪水袋"
         WorldRegion.RUINS -> "湊出能量，趕在火把熄滅前開門"

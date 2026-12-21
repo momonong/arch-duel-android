@@ -220,7 +220,8 @@ private fun LobbyHero(region: WorldRegion, book: CaseBook, recent: ChapterScreen
                 Surface(Modifier.padding(10.dp).align(Alignment.TopStart),
                     color = Panel, shape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)) {
                     val medals = WorldRegion.entries.count { book.won(it.world) }
-                    Text("章節大廳   ★ $medals / 3", Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    val solved = WorldRegion.entries.count { book.independent(it.world) }
+                    Text("章節大廳   ★ $medals / 3   獨立 $solved / 3", Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         .semantics { heading() }, color = Paper, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
                 }

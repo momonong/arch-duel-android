@@ -63,33 +63,78 @@ public class RuneVaultTest {
         assertEquals(12, done.sum());
     }
 
+    private String pair(RuneVault run) {
+        int a = run.values()[run.first()], b = run.values()[run.second()];
+        return Math.min(a,b) + ":" + Math.max(a,b);
+    }
+
+    @Test public void aFreshLiftNeedsAFirstTryAndKeepsTheRestoredMistake() {
+        RuneVault old=restore("0,CLEAR,1,4,4,0,0");
+        assertFalse(old.independent());
+        RuneVault game=old.newLift();
+        int wrong = game.target()-game.current()==1 ? 2 : 1;
+        game=restore(game.ask(wrong).encode());
+        assertEquals(1,game.mistakes());
+        while (game.stage()==Stage.CARGO) game=game.ask(game.target()-game.current());
+        game=game.load(game.noted(game.target()-game.current()));
+        assertEquals(Stage.CLEAR,game.stage());
+        assertFalse(game.independent());
+        assertNotEquals(game.target(),game.newLift().target());
+        assertEquals(0,game.newLift().mistakes());
+    }
+
+    private void assertUniquePair(RuneVault puzzle) {
+        int matches = 0;
+        int[] values = puzzle.values();
+        for (int i = 0; i < values.length; i++) {
+            int needed = puzzle.target() - values[i];
+            assertTrue(needed >= 1 && needed <= 9);
+            for (int j = 0; j < i; j++) if (values[j] == needed) matches++;
+        }
+        assertEquals(1, matches);
+    }
+
     @Test public void everyReplayIsSolvableWithinBudgetAndRestoresMidway() {
-        RuneVault game = start();
-        for (int map = 0; map < 6; map++) {
+        RuneVault game = start().replay();
+        java.util.Set<Integer> targets = new java.util.HashSet<>();
+        java.util.Set<String> gates = new java.util.HashSet<>(), bosses = new java.util.HashSet<>();
+        for (int map = 0; map < 96; map++) {
+            assertUniquePair(game);
+            targets.add(game.target());
             int[] room = game.values();
             for (int i = 0; i < room.length; i++) for (int j = i+1; j < room.length; j++) {
-                if (room[i] + room[j] == 10) game = game.pick(i).pick(j);
+                if (room[i] + room[j] == game.target()) game = game.pick(i).pick(j);
             }
-            game = game.advance().advance();
-            for (int i = 0; i < 4; i++) game = game.ask(10 - game.current());
+            assertEquals(Stage.RACE, game.stage());
+            gates.add(pair(game));
+            game = game.advance();
+            assertEquals(Stage.DARK, game.stage());
+            assertUniquePair(game);
+            game = game.advance();
+            for (int i = 0; i < 4; i++) game = game.ask(game.target() - game.current());
             game = game.advance();
             assertEquals(Stage.OPEN, game.stage());
             assertTrue(game.first() < game.second());
-            assertEquals(10, game.sum());
+            assertEquals(game.target(), game.sum());
+            bosses.add(pair(game));
             assertTrue(game.burned() <= 150);
             game = game.advance();
+            assertUniquePair(game);
             for (int i = 0; i < 8 && game.stage() == Stage.CARGO; i++) {
                 assertEquals(game, restore(game.encode()));
-                game = game.ask(12 - game.current());
+                game = game.ask(game.target() - game.current());
             }
             assertEquals(Stage.PICKUP, game.stage());
             assertEquals(game, restore(game.encode()));
             game = game.load(game.noted(game.target() - game.current()));
             assertEquals(Stage.CLEAR, game.stage());
             assertEquals(game, restore(game.encode()));
+            assertTrue(game.independent());
             game = game.replay();
         }
-        assertEquals(start(), game);
+        assertTrue(targets.size() >= 4);
+        assertTrue(gates.size() >= 10);
+        assertTrue(bosses.size() >= 8);
         assertEquals(start(), restore("0,CARGO,999"));
         assertEquals(start(), restore("0,PICKUP,2,4,4,0,0"));
         assertEquals(start(), restore("1,PICKUP,-1,-1,2,0,0"));
