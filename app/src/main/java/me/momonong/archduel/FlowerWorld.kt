@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.momonong.archduel.engine.FlowerMill
+import me.momonong.archduel.engine.MillAudit
 import me.momonong.archduel.engine.FlowerMill.Lens
 import me.momonong.archduel.engine.FlowerMill.Stage
 
@@ -37,6 +38,10 @@ private fun FlowerMill.Item.readout(lens: Lens, honey: Boolean, live: Boolean): 
 internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen) -> Unit) {
     val world = ChapterScreen.MILL
     val saved = book.worldSave(world)
+    if (saved.startsWith("A,")) {
+        AuditPlay(split, book, remember(saved) { MillAudit.restore(saved) }, open)
+        return
+    }
     val m = remember(saved) { FlowerMill.restore(saved) }
     val honey = m.lot() == 1
     val sort = m.stage() == Stage.SORT
@@ -55,7 +60,9 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
     }
     val title = if (honey) "蜂蜜急件" else "清晨花束"
     val bad = if (report) (0 until FlowerMill.SIZE).firstOrNull { m.prediction(it) != m.arrival(it).label() } else null
-    var inspected by rememberSaveable(saved) { mutableIntStateOf(bad ?: 0) }
+    val other = if (report) m.comparison() else null
+    val example = other?.let { alt -> (0 until FlowerMill.SIZE).firstOrNull { alt.prediction(it) != alt.arrival(it).label() } }
+    var inspected by rememberSaveable(saved) { mutableIntStateOf(bad ?: example ?: 0) }
     val item = when {
         sort -> m.example(m.sorted())
         report -> m.arrival(inspected)
@@ -93,7 +100,14 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                 val clue = if (honey) "瓶身${item.readout(Lens.LENGTH, true, true)}，淨重 ${item.readout(Lens.WEIGHT, true, true)}"
                     else "花瓣${item.readout(Lens.LENGTH, false, true)}，整枝${item.readout(Lens.WEIGHT, false, true)}"
                 Text("第 ${inspected+1} 件　${item.readout(Lens.BOX, honey, true)}箱，$clue", fontWeight = FontWeight.Bold)
-                Text("點上排任一格，就能把那件貨送回檢查台。", color = Muted, style = MaterialTheme.typography.bodySmall)
+                if (other != null) {
+                    val predicted = other.prediction(inspected)
+                    val hit = predicted == item.label()
+                    Text("對照線用${other.lens().label(honey)}　舊貨 ${other.trainingHits()}/6 → 新貨 ${other.hits()}/6",
+                        fontWeight = FontWeight.Bold, color = if (other.passed()) Mint else Coral)
+                    Text("這件對照線送到 ${bin(predicted)}，訂單要 ${bin(item.label())}。${if (hit) "相符。" else "送錯了！"}點上排換一件看看。",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             } else {
                 Text(if (honey) "訂單 02　分出隨身裝和家庭裝" else "第二車到貨！讓小銅自己分箱。", fontWeight = FontWeight.Bold)
                 Text(if (honey) "舊瓶矮的裝 120g，高的裝 240g。今天換了瓶型，兩種淨重照舊。"
@@ -129,10 +143,11 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                 m.passed() -> {
                     Dispatch(if (honey) "★ 花房技師　兩張訂單都完成了" else "全數送達！小銅可以獨立上班了",
                         if (honey) "瓶型會換，淨重仍決定規格。模型用來判斷的線索叫特徵。換批次時，要檢查這條線索還在不在、還準不準。"
-                        else "你給了小銅六個正確答案，讓它學出規則，這叫監督式學習。下一張訂單沒有花瓣，換你選新線索。")
+                        else "小銅從你分好的花束學規則，這叫監督式學習。舊貨箱色剛好跟花瓣長短一致，換包裝後，只看箱色便會送錯。")
                     if (honey) {
-                        Text("錯箱或停線 ${m.failures()} 次。主線 1.1 有一台只看流水號和人工複核碼的機器，試著救它。")
+                        Text("下一單由你自己驗貨。找出舊機器會送錯的那一件，再換感測器。")
                         TextButton({ move(FlowerMill.start()) }) { Text("再接一輪訂單") }
+                        TextButton({ book.openBaseline(open) }) { Text("進入 AI 1.1・消失的準確率") }
                     }
                 }
                 else -> {
@@ -165,11 +180,104 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
             } else if (!m.complete()) {
                 WorldButton(if (m.passed()) "接下一單・蜂蜜急件" else "換感測器，重跑這批", Mint) { move(m.next()) }
             } else {
-                WorldButton("進入 AI 1.1・消失的準確率", Mint) {
-                    book.put("baseline.section", "samples")
-                    open(ChapterScreen.BASELINE)
+                WorldButton("獨立挑戰・新訂單", Mint) {
+                    feedback(Cue.TAP)
+                    book.saveWorld(world, MillAudit.restore(book[AUDIT_HISTORY]).next().encode(), false)
                 }
             }
+        })
+    }
+}
+
+private const val AUDIT_HISTORY = "world.flower-mill.lastAudit"
+
+private fun CaseBook.openBaseline(open: (ChapterScreen) -> Unit) {
+    put("baseline.section", "samples")
+    open(ChapterScreen.BASELINE)
+}
+
+private fun Lens.route() = when (this) {
+    Lens.BOX -> "黃箱送 A，藍箱送 B"
+    Lens.LENGTH -> "矮瓶送 A，高瓶送 B"
+    Lens.WEIGHT -> "120g 送 A，240g 送 B"
+    Lens.STAMP -> "分箱後才蓋章"
+}
+
+@Composable
+private fun AuditPlay(split: PaneSplit?, book: CaseBook, audit: MillAudit, open: (ChapterScreen) -> Unit) {
+    val world = ChapterScreen.MILL
+    val feedback = worldFeedback(book)
+    val sent = audit.submitted()
+    val selected = audit.flagged()
+    val old = audit.oldLens()
+    val sensor = audit.lens()
+    fun move(next: MillAudit) {
+        if (next == audit) return
+        feedback(when {
+            next.independent() -> Cue.WIN
+            next.submitted() -> Cue.MISS
+            else -> Cue.TAP
+        })
+        book.saveWorld(world, next.encode(), false, next.independent())
+    }
+    key(audit.id(), sent) {
+        QuestLayout(split, "花房驗貨  ·  訂單 ${audit.id()}", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
+            val item = audit.parcel(if (sent) audit.wrongParcel() else selected.coerceAtLeast(0))
+            WorldScene(WorldRegion.CAMP, Modifier.fillMaxWidth().height(106.dp), audit.independent(), audit, item, true)
+            Dispatch("客戶要求　${audit.order().route()}", "舊機器　${old.route()}。舊貨都能分對，這批換了包裝。")
+            if (!sent) {
+                Text("① 哪一件會被舊機器送錯？", fontWeight = FontWeight.Bold)
+                repeat(MillAudit.SIZE) { i ->
+                    val p = audit.parcel(i)
+                    val desc = listOf(Lens.BOX, Lens.LENGTH, Lens.WEIGHT).map { p.readout(it, true, true) }
+                    KeyPad("第 ${i+1} 件　${desc[0]}箱　${desc[1]}瓶　${desc[2]}", Modifier.fillMaxWidth(),
+                        selected == i, Mint) { move(audit.flag(i)) }
+                }
+            } else {
+                Text("箱號對照　舊機器 → 你的機器 ／ 訂單", color = Muted, fontWeight = FontWeight.Bold)
+                repeat(MillAudit.SIZE) { i ->
+                    val p = audit.parcel(i)
+                    val chosen = p.reading(sensor, true)
+                    Text("第 ${i+1} 件　${bin(p.reading(old, true))}　→　${bin(chosen)}　／　${bin(p.label())}" +
+                        if (selected == i) "　你攔的貨" else "",
+                        color = if (chosen == p.label()) Mint else Coral, fontWeight = FontWeight.Bold)
+                }
+            }
+        }, play = {
+            if (!sent) {
+                Text("② 用哪個感測器把整批分對？", fontWeight = FontWeight.Bold)
+                Lens.entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { lens ->
+                            KeyPad(lens.label(true), Modifier.weight(1f), sensor == lens, Mint) { move(audit.fit(lens)) }
+                        }
+                    }
+                }
+                Text("兩項都判斷正確就算獨立通過。送出前都能改。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                val wrong = audit.wrongParcel()
+                val mismatch = audit.parcel(wrong)
+                val clue = mismatch.readout(old, true, true)
+                val actual = mismatch.readout(audit.order(), true, true)
+                val reason = if (sensor == Lens.STAMP) "分箱後才有驗收章，產線停住了。" else
+                    "用${sensor.label(true)}分對 ${audit.hits(sensor)} / ${MillAudit.SIZE} 件。"
+                val result = if (selected == wrong) "攔對了" else "漏掉了"
+                Dispatch(if (audit.independent()) "✓ 獨立通過　整批送達" else "驗貨結果　換一批再試",
+                    "$result！第 ${wrong+1} 件的${old.label(true)}是「$clue」，舊機器送去 ${bin(mismatch.reading(old, true))}。" +
+                        "客戶看${audit.order().label(true)}，這件是「$actual」，應送 ${bin(mismatch.label())}。\n$reason",
+                    if (audit.independent()) Mint else Coral)
+                TextButton({ book.openBaseline(open) }) { Text("進入 AI 1.1・消失的準確率") }
+                TextButton({
+                    book.putAll(AUDIT_HISTORY to audit.encode(), "world.${world.id}.run" to FlowerMill.start().encode())
+                }) { Text("回花房重練分貨") }
+            }
+        }, footer = {
+            if (sent) WorldButton("換一批・獨立挑戰", Mint) { move(audit.next()) }
+            else WorldButton(when {
+                selected < 0 -> "先點選要攔下的貨"
+                sensor == null -> "再選感測器"
+                else -> "攔下第 ${selected+1} 件・啟動產線"
+            }, Mint, enabled = audit.ready()) { move(audit.submit()) }
         })
     }
 }

@@ -78,6 +78,13 @@ public record FlowerMill(int lot, int sorted, boolean missed, Lens lens, Stage s
         if (result.passed()) return result;
         return new FlowerMill(lot, sorted, false, lens, Stage.REPORT, Math.min(999, failures + 1));
     }
+    /** Run the same arrivals through the other line without touching the player's record. */
+    public FlowerMill comparison() {
+        if (stage != Stage.REPORT) return this;
+        Lens alternative = passed() ? (lot == 0 ? Lens.BOX : Lens.LENGTH)
+                                    : (lot == 0 ? Lens.LENGTH : Lens.WEIGHT);
+        return new FlowerMill(lot, SIZE, false, alternative, Stage.REPORT, failures);
+    }
     public FlowerMill next() {
         if (stage != Stage.REPORT || complete()) return this;
         return new FlowerMill(passed() ? 1 : lot, SIZE, false, null, Stage.EQUIP, failures);

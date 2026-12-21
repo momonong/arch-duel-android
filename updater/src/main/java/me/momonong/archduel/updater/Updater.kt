@@ -2,9 +2,11 @@ package me.momonong.archduel.updater
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,10 +34,12 @@ class Updater(context: Context, private val feedUrl: String) {
         AppVersion(it.longVersionCode, it.versionName.orEmpty())
     }
 
-    fun check(): UpdateCheck {
+    val supportsLogin get() = feedUrl == OFFICIAL_FEED
+
+    fun check(login: UpdateLogin? = null): UpdateCheck {
         if (feedUrl.isBlank()) return UpdateCheck.ChannelOff
         val feed = checkedHttps(URI.create(feedUrl))
-        val json = read(feed) { input ->
+        val json = read(feed, login) { input, _ ->
             val buffer = ByteArrayOutputStream()
             copyLimited(input, buffer, 32 * 1024L)
             JSONObject(buffer.toString("UTF-8"))
@@ -50,23 +54,68 @@ class Updater(context: Context, private val feedUrl: String) {
         return UpdateCheck.Available(Release(version, resolveApk(feed, json.getString("apkUrl")), hash))
     }
 
+    private val pending = app.getSharedPreferences("archduel_pending_update", Context.MODE_PRIVATE)
+    private fun verifiedFile(code: Long) = File(app.cacheDir, "updates/verified/archduel-$code.apk")
+
+    // Going to Android's install-source settings can outlive our process. Only the
+    // signed file and its expected metadata are needed to resume, never the login.
+    val pendingVersion: AppVersion?
+        get() {
+            val code = pending.getLong("code", 0)
+            if (feedUrl.isBlank() || code <= installed.code || !verifiedFile(code).isFile) return null
+            return AppVersion(code, pending.getString("name", null) ?: return null)
+        }
+
+    fun discardPending() = pending.edit { clear() }
+
+    fun resume(version: AppVersion): File {
+        val file = verifiedFile(version.code)
+        requireResumable(file, pending.getString("sha256", null).orEmpty(), installed.code, version.code)
+        verifyPackage(file, version)
+        return file
+    }
+
     @Suppress("DEPRECATION")
-    fun download(release: Release): File {
+    private fun verifyPackage(file: File, version: AppVersion) {
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val info = app.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+        require(info != null && info.packageName == app.packageName
+            && info.longVersionCode == version.code && info.longVersionCode > installed.code
+            && info.versionName == version.name) { "APK 套件或版本不符" }
+        val signers = app.packageManager.getPackageInfo(app.packageName, flags).signingInfo?.apkContentsSigners
+        require(!signers.isNullOrEmpty() && info.signingInfo?.apkContentsSigners?.toSet() == signers.toSet()) {
+            "更新檔的簽章與目前安裝的 ArchDuel 不符。"
+        }
+    }
+
+    fun download(release: Release, login: UpdateLogin? = null, progress: (Int) -> Unit = {}): File {
         val directory = File(app.cacheDir, "updates")
         val verified = File(directory, "verified")
         if (!verified.isDirectory && !verified.mkdirs()) throw IOException("無法建立下載目錄")
         val temp = File.createTempFile("fetch-", ".apk", directory)
         try {
-            read(release.apk) { input ->
-                temp.outputStream().use { copyVerified(input, it, release.sha256, 128L * 1024 * 1024) }
+            val target = resolveApk(URI.create(feedUrl), release.apk.toString())
+            read(target, login) { input, size ->
+                require(size <= APK_LIMIT) { "更新檔案超過大小限制" }
+                var last = -1
+                temp.outputStream().use { out ->
+                    copyVerified(input, out, release.sha256, APK_LIMIT) { bytes ->
+                        if (size > 0) {
+                            val percent = (bytes * 100 / size).coerceAtMost(100).toInt()
+                            if (percent != last) progress(percent)
+                            last = percent
+                        }
+                    }
+                }
             }
-            val info = app.packageManager.getPackageArchiveInfo(temp.absolutePath, 0)
-            require(info != null && info.packageName == app.packageName
-                && info.longVersionCode == release.version.code && info.longVersionCode > installed.code) {
-                "APK 套件或版本不符"
-            }
-            val file = File(verified, "archduel-${release.version.code}.apk")
+            verifyPackage(temp, release.version)
+            val file = verifiedFile(release.version.code)
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            pending.edit(commit = true) {
+                putLong("code", release.version.code)
+                putString("name", release.version.name)
+                putString("sha256", release.sha256)
+            }
             return file
         } finally {
             temp.delete()
@@ -84,14 +133,17 @@ class Updater(context: Context, private val feedUrl: String) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    private fun <T> read(uri: URI, consume: (InputStream) -> T): T {
+    private fun <T> read(uri: URI, login: UpdateLogin?, consume: (InputStream, Long) -> T): T {
         val connection = checkedHttps(uri).toURL().openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 8_000
             connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false
-            requireUpdateResponse(connection.responseCode, feedUrl)
-            return connection.inputStream.use(consume)
+            connection.useCaches = false
+            login?.let { connection.setRequestProperty("Authorization", it.headerFor(feedUrl, uri)) }
+            val status = connection.responseCode
+            requireUpdateResponse(status, feedUrl, connection.getHeaderField("WWW-Authenticate"))
+            return connection.inputStream.use { consume(it, connection.contentLengthLong) }
         } finally {
             connection.disconnect()
         }

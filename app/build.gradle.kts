@@ -9,8 +9,8 @@ android {
         applicationId = "me.momonong.archduel"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.10.0"
+        versionCode = 13
+        versionName = "0.11.0"
         resValue("string", "archduel_update_feed", providers.gradleProperty("archduelUpdateFeed").orElse("").get())
     }
     compileOptions {

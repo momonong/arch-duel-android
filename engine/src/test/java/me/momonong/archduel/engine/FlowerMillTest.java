@@ -12,6 +12,62 @@ public class FlowerMillTest {
         return mill;
     }
 
+    @Test public void aCorrectFirstChoiceStillShowsWhatTheShortcutWouldHaveCost() {
+        FlowerMill first = trained().fit(Lens.LENGTH).ship();
+        for (FlowerMill good : new FlowerMill[]{ first, first.next().fit(Lens.WEIGHT).ship() }) {
+            FlowerMill shortcut = good.comparison();
+            assertEquals(good.lot(), shortcut.lot());
+            assertEquals(6, shortcut.trainingHits());
+            assertTrue(shortcut.hits() < good.hits());
+            assertEquals(6, shortcut.comparison().hits());
+            assertEquals(0, good.failures());
+            for (int i = 0; i < SIZE; i++) assertEquals(good.arrival(i), shortcut.arrival(i));
+        }
+    }
+
+    @Test public void eachNewOrderRequiresBothFindingTheBadParcelAndFixingTheRule() {
+        MillAudit a = MillAudit.start();
+        java.util.Set<String> answers = new java.util.HashSet<>();
+        for (int n = 0; n < 96; n++) {
+            assertEquals(a, a.submit());
+            int wrong = a.wrongParcel();
+            assertTrue(wrong >= 0 && wrong < 3);
+            assertEquals(2, a.hits(a.oldLens()));
+            assertFalse(a.independent());
+            int solutions = 0;
+            for (Lens sensor : Lens.values()) for (int i = 0; i < 3; i++) {
+                MillAudit draft = a.flag(i).fit(sensor);
+                assertEquals(draft, MillAudit.restore(draft.encode()));
+                MillAudit done = draft.submit();
+                assertEquals(done, MillAudit.restore(done.encode()));
+                assertTrue(done.submitted());
+                assertEquals(done, done.flag((i + 1) % 3).fit(Lens.BOX));
+                assertEquals(i == wrong && sensor == a.order(), done.independent());
+                if (done.independent()) {
+                    answers.add(sensor + "/" + i);
+                    assertEquals(3, done.hits(sensor));
+                    solutions++;
+                }
+            }
+            assertEquals(1, solutions);
+            MillAudit next = a.flag(wrong).fit(a.oldLens()).submit().next();
+            assertNotEquals(a.order(), next.order());
+            a = next;
+        }
+        assertEquals(9, answers.size());
+    }
+
+    @Test public void incompleteOrBrokenAuditsNeverGrantCredit() {
+        MillAudit a = MillAudit.start();
+        assertEquals(a, MillAudit.restore("A,3,BOX,-1,1"));
+        assertEquals(a, MillAudit.restore("A,9999999999,BOX,0,1"));
+        assertEquals(a, MillAudit.restore("A,3,BOX,3,1"));
+        assertEquals(a, MillAudit.restore(null));
+        assertFalse(a.fit(Lens.STAMP).submit().submitted());
+        assertFalse(a.flag(0).submit().submitted());
+        assertEquals(a, a.flag(-1).flag(3).fit(null));
+    }
+
     @Test public void aMissKeepsTheSameFlowerAndDoesNotTeachABadLabel() {
         FlowerMill m = start().sort(1);
         assertTrue(m.missed());

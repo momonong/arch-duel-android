@@ -1,12 +1,8 @@
 package me.momonong.archduel
 
-import android.content.Intent
 import android.app.Application
-import android.net.Uri
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.input.pointer.pointerInput
-import me.momonong.archduel.updater.WebsiteAccessRequired
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,67 +21,17 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import me.momonong.archduel.updater.Release
-import me.momonong.archduel.updater.UpdateCheck
-import me.momonong.archduel.updater.Updater
-import java.io.File
-
-internal sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    data object ChannelOff : UpdateState
-    data object Current : UpdateState
-    data class WebsiteLogin(val status: Int) : UpdateState
-    data class Found(val release: Release) : UpdateState
-    data class Fetching(val release: Release) : UpdateState
-    data class Ready(val file: File, val version: String) : UpdateState
-    data class Error(val reason: String) : UpdateState
-}
-
-class UpdateViewModel(application: Application) : AndroidViewModel(application) {
-    internal val updater = Updater(application, application.getString(R.string.archduel_update_feed))
-    internal var state by mutableStateOf<UpdateState>(UpdateState.Idle)
-        private set
-
-    internal fun check() {
-        if (state is UpdateState.Checking || state is UpdateState.Fetching) return
-        perform(UpdateState.Checking) {
-            when (val result = updater.check()) {
-                UpdateCheck.ChannelOff -> UpdateState.ChannelOff
-                UpdateCheck.Current -> UpdateState.Current
-                is UpdateCheck.Available -> UpdateState.Found(result.release)
-            }
-        }
-    }
-
-    internal fun download() {
-        val release = (state as? UpdateState.Found)?.release ?: return
-        perform(UpdateState.Fetching(release)) {
-            UpdateState.Ready(updater.download(release), release.version.name)
-        }
-    }
-
-    private fun perform(pending: UpdateState, work: () -> UpdateState) {
-        state = pending
-        viewModelScope.launch {
-            state = try {
-                withContext(Dispatchers.IO) { work() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (auth: WebsiteAccessRequired) {
-                UpdateState.WebsiteLogin(auth.status)
-            } catch (failure: Exception) {
-                UpdateState.Error(failure.localizedMessage ?: "無法讀取更新資料")
-            }
-        }
-    }
-}
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 @Composable
 internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibration: (Boolean) -> Unit,
@@ -95,7 +41,6 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
     val ctx = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
     var installNote by rememberSaveable { mutableStateOf<String?>(null) }
-    var browserUnavailable by rememberSaveable { mutableStateOf(false) }
     fun openInstaller() {
         val ready = model.state as? UpdateState.Ready ?: return
         try {
@@ -110,7 +55,21 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (model.updater.mayInstall()) openInstaller() else installNote = "尚未允許從 ArchDuel 安裝更新。"
+        if (!model.updater.mayInstall()) installNote = "尚未允許從 ArchDuel 安裝更新。"
+        else if (model.state is UpdateState.Ready) openInstaller()
+        else model.open()
+    }
+    if (model.showing) {
+        UpdateDialog(model, installNote) {
+            installNote = null
+            if (model.updater.mayInstall()) openInstaller() else try {
+                permission.launch(model.updater.permissionIntent())
+            } catch (_: ActivityNotFoundException) {
+                installNote = "此裝置無法開啟安裝來源設定。"
+            } catch (_: SecurityException) {
+                installNote = "系統政策限制變更安裝來源。"
+            }
+        }
     }
     Box {
         IconButton(onClick = { open = true; onSettingsOpened() }, modifier = Modifier.size(48.dp),
@@ -146,52 +105,117 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                 Text("版本更新", color = Paper, style = MaterialTheme.typography.titleMedium)
                 Text("已安裝 ${model.updater.installed.name}", color = Muted,
                     style = MaterialTheme.typography.labelLarge)
-                val message = when (state) {
-                    UpdateState.Idle -> ""
-                    UpdateState.Checking -> "正在檢查更新…"
-                    UpdateState.ChannelOff -> "更新通道尚未啟用，可繼續離線遊玩。"
-                    UpdateState.Current -> "目前已是最新版本。"
-                    is UpdateState.WebsiteLogin -> if (state.status == 401) "下載站需要登入。請在瀏覽器登入後，點下載頁上的 APK 更新。" else "下載站拒絕存取。請用有權限的帳號開啟下載頁。"
-                    is UpdateState.Found -> "發現新版本 ${state.release.version.name}。"
-                    is UpdateState.Fetching -> "正在下載並驗證 ${state.release.version.name}…"
-                    is UpdateState.Ready -> installNote ?: "${state.version} 已驗證，可交由 Android 安裝。"
-                    is UpdateState.Error -> "更新失敗：${state.reason}"
+                Button(onClick = {
+                    open = false
+                    installNote = null
+                    model.open()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(when (state) {
+                        is UpdateState.Ready -> "繼續安裝 ${state.version}"
+                        is UpdateState.Fetching -> "查看下載進度"
+                        else -> model.updater.pendingVersion?.let { "繼續安裝 ${it.name}" } ?: "檢查更新"
+                    })
                 }
-                if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Paper,
-                    style = MaterialTheme.typography.bodyMedium)
-                if (state is UpdateState.Checking || state is UpdateState.Fetching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                when (state) {
-                    UpdateState.Idle, UpdateState.Current, UpdateState.ChannelOff ->
-                        Button(onClick = model::check) { Text("檢查更新") }
-                    is UpdateState.Found -> Button(onClick = { installNote = null; model.download() }) { Text("下載 APK") }
-                    is UpdateState.Ready -> {
-                        Button(onClick = {
-                            if (model.updater.mayInstall()) openInstaller() else try {
-                                permission.launch(model.updater.permissionIntent())
-                            } catch (_: ActivityNotFoundException) {
-                                installNote = "此裝置無法開啟安裝來源設定。"
-                            } catch (_: SecurityException) {
-                                installNote = "系統政策限制變更安裝來源。"
-                            }
-                        }) { Text("安裝更新") }
-                        TextButton(onClick = { installNote = null; model.check() }) { Text("重新檢查") }
-                    }
-                    is UpdateState.WebsiteLogin -> {
-                        Button(onClick = {
-                            browserUnavailable = try {
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WebsiteAccessRequired.DOWNLOAD_PAGE)))
-                                false
-                            } catch (_: ActivityNotFoundException) { true }
-                              catch (_: SecurityException) { true }
-                        }) { Text("開啟登入下載頁") }
-                        if (browserUnavailable) SelectionContainer {
-                            Text("請複製網址並用瀏覽器開啟 " + WebsiteAccessRequired.DOWNLOAD_PAGE)
-                        }
-                    }
-                    is UpdateState.Error -> TextButton(onClick = model::check) { Text("重試檢查") }
-                    else -> Unit
+                if (model.remembered) TextButton(onClick = model::forget, enabled = !model.busy) {
+                    Text("清除更新登入")
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateDialog(model: UpdateViewModel, installNote: String?, install: () -> Unit) {
+    val state = model.state
+    val secure = if (state is UpdateState.Login) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+    Dialog(onDismissRequest = model::dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, securePolicy = secure
+    )) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { model.dismiss() } })
+            // Keep the action and input fields on the right half of an unfolded screen.
+            val inset = if (maxWidth >= 600.dp) maxWidth / 2 + 12.dp else 0.dp
+            Box(Modifier.fillMaxSize().padding(start = inset).padding(16.dp), contentAlignment = Alignment.Center) {
+                Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = Panel) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("ArchDuel 更新", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("已安裝 ${model.updater.installed.name}", color = Muted)
+                        HorizontalDivider(color = Line)
+                        if (state is UpdateState.Login) {
+                            LoginFields(state, model::login)
+                        } else {
+                            val message = when (state) {
+                                UpdateState.Idle -> "已清除更新登入。"
+                                UpdateState.Checking -> "正在檢查更新…"
+                                UpdateState.Verifying -> "正在重新驗證下載檔…"
+                                UpdateState.ChannelOff -> "更新通道尚未啟用，可繼續離線遊玩。"
+                                UpdateState.Current -> "目前已是最新版本。"
+                                is UpdateState.Found -> "有新版本 ${state.release.version.name} 可以下載。"
+                                is UpdateState.Fetching -> when (state.percent) {
+                                    100 -> "正在驗證更新檔…"
+                                    null -> "正在下載 ${state.release.version.name}…"
+                                    else -> "下載 ${state.release.version.name}　${state.percent}%"
+                                }
+                                is UpdateState.Ready -> installNote ?: "${state.version} 已通過驗證。請在 Android 系統畫面確認安裝。"
+                                is UpdateState.Error -> state.reason
+                                is UpdateState.Login -> ""
+                            }
+                            Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                color = if (state is UpdateState.Error) Coral else Paper)
+                            if (state is UpdateState.Fetching && state.percent != null) {
+                                LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                            } else if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            model.notice?.let { Text(it, color = Coral, style = MaterialTheme.typography.bodyMedium) }
+                            when (state) {
+                                is UpdateState.Found -> Button(model::download, Modifier.fillMaxWidth()) { Text("下載更新") }
+                                is UpdateState.Ready -> {
+                                    Button(install, Modifier.fillMaxWidth()) { Text("安裝更新") }
+                                    TextButton(model::check, Modifier.fillMaxWidth()) { Text("重新檢查") }
+                                }
+                                is UpdateState.Error -> Button(model::check, Modifier.fillMaxWidth()) { Text("重試檢查") }
+                                else -> Unit
+                            }
+                        }
+                        TextButton(onClick = model::dismiss, modifier = Modifier.align(Alignment.End)) {
+                            Text(if (state == UpdateState.Current || state == UpdateState.ChannelOff) "完成" else "稍後再說")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginFields(state: UpdateState.Login, submit: (String, String, Boolean) -> Unit) {
+    // Never put the form into a saved-instance-state Bundle.
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var save by remember { mutableStateOf(false) }
+    val enabled = username.isNotBlank() && password.isNotEmpty()
+    val login = {
+        submit(username, password, save)
+        password = ""
+    }
+    Text("登入 ArchDuel 下載站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text("使用 momonong.me 的 ArchDuel 網站帳號與密碼。", style = MaterialTheme.typography.bodyMedium, color = Muted)
+    state.message?.let {
+        Text(it, color = Coral, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(),
+        label = { Text("網站帳號") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
+    OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(),
+        label = { Text("網站密碼") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (enabled) login() }))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(save, role = Role.Checkbox, onValueChange = { save = it }),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Checkbox(save, onCheckedChange = null)
+        Text("在這支手機記住登入", style = MaterialTheme.typography.bodyMedium)
+    }
+    Button(login, Modifier.fillMaxWidth(), enabled = enabled) {
+        Text(if (state.pending == null) "登入並檢查" else "登入並下載 ${state.pending.version.name}")
     }
 }

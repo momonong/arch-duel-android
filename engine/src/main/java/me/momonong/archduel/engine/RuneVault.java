@@ -9,20 +9,64 @@ import java.util.Random;
 public record RuneVault(int map, Stage stage, int first, int second, int cursor, int lastMiss, int mistakes) {
     public enum Stage { PAIR, RACE, DARK, SLATE, READY, OPEN, CARGO, PICKUP, CLEAR }
     public static final int LIMIT = 150, STONES = 100, PRACTICE = 4;
-    private static final int MAPS = 6;
+    // Keep the six original ids byte-compatible with 0.10.0 saves.
+    private static final int FIRST_GENERATED = 6, LAST_MAP = 999_999;
     private static final int[][] CARGO = {
         {8,6,9,5,6}, {4,5,6,9,8}, {9,4,6,7,5},
         {5,3,8,6,4}, {6,7,3,4,9}, {3,4,5,6,6}
     };
     public static RuneVault start() { return room(0); }
     private static RuneVault room(int map) { return new RuneVault(map, Stage.PAIR, -1, -1, 0, 0, 0); }
-    public RuneVault replay() { return room((map + 1) % MAPS); }
+    private int nextMap() {
+        if (map < FIRST_GENERATED) return map + FIRST_GENERATED;
+        return map == LAST_MAP ? FIRST_GENERATED : map + 1;
+    }
+    public RuneVault replay() { return room(nextMap()); }
+    public RuneVault newLift() {
+        return new RuneVault(nextMap(), Stage.CARGO, -1, -1, 0, 0, 0);
+    }
+    public boolean challenge() { return cargo() && map >= FIRST_GENERATED; }
+    public boolean independent() { return challenge() && stage == Stage.CLEAR && mistakes == 0; }
     public boolean cargo() { return stage == Stage.CARGO || stage == Stage.PICKUP || stage == Stage.CLEAR; }
-    public int target() { return cargo() ? 12 : 10; }
+    public int target() {
+        if (map < FIRST_GENERATED) return cargo() ? 12 : 10;
+        int variation = map - FIRST_GENERATED;
+        return cargo() ? 9 + (variation + 2) % 5 : 8 + variation % 5;
+    }
+
+    // Plant one pair. Distractors use only one side of each remaining pair, never a
+    // half-target. Every complement fits the nine tablet keys, including duplicates.
+    private int[] puzzle(int count, int salt) {
+        Random rng = new Random(13709L * map + salt);
+        int goal = target(), low = Math.max(1, goal - 9), high = goal - low;
+        int a = low + rng.nextInt(high - low + 1);
+        if ((goal & 1) == 0 && (map + salt) % 3 == 0) a = goal / 2;
+        int b = goal - a;
+        int[] fillers = new int[5];
+        int available = 0;
+        for (int n = low; n * 2 < goal; n++) {
+            if (n != a && n != b) fillers[available++] = rng.nextBoolean() ? n : goal - n;
+        }
+        int[] items = new int[count];
+        for (int i = 0; i < count; i++) items[i] = fillers[rng.nextInt(available)];
+        int first, second;
+        if (count == STONES) {
+            // Even the earliest solution costs more than LIMIT in the pairwise race.
+            first = 1 + rng.nextInt(PRACTICE - 1);
+            second = 70 + rng.nextInt(STONES - 70);
+        } else {
+            second = cargo() ? 3 + rng.nextInt(2) : 1 + rng.nextInt(count - 1);
+            first = rng.nextInt(second);
+        }
+        items[first] = a;
+        items[second] = b;
+        return items;
+    }
     public int[] values() {
-        if (cargo()) return CARGO[map].clone();
+        if (cargo()) return map < FIRST_GENERATED ? CARGO[map].clone() : puzzle(5, 79);
         Random random = new Random(700L + map);
         if (stage == Stage.PAIR || stage == Stage.RACE) {
+            if (map >= FIRST_GENERATED) return puzzle(5, 37);
             int[] stones = {4, 1, 6, 2, 7};
             if (map > 0) for (int i = stones.length - 1; i > 0; i--) {
                 int j = random.nextInt(i + 1);
@@ -33,6 +77,7 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
         return cavern();
     }
     private int[] cavern() {
+        if (map >= FIRST_GENERATED) return puzzle(STONES, 61);
         Random random = new Random(700L + map);
         int[] stones = new int[STONES];
         for (int i = 0; i < STONES; i++) stones[i] = 1 + random.nextInt(4);
@@ -119,10 +164,18 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
             case RACE -> race();
             case DARK -> new RuneVault(map, Stage.SLATE, -1, -1, 0, 0, mistakes);
             case READY -> scan();
-            case OPEN -> new RuneVault(map, Stage.CARGO, -1, -1, 0, 0, mistakes);
+            case OPEN -> new RuneVault(map, Stage.CARGO, -1, -1, 0, 0, map < FIRST_GENERATED ? mistakes : 0);
             default -> this;
         };
     }
+    private boolean beforeMatch() {
+        int[] items = values();
+        for (int i = 0; i < cursor; i++)
+            for (int j = i + 1; j < cursor; j++)
+                if (items[i] + items[j] == target()) return false;
+        return true;
+    }
+
     public String encode() {
         return map + "," + stage.name() + "," + first + "," + second + "," + cursor + "," + lastMiss + "," + mistakes;
     }
@@ -133,18 +186,18 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
         try {
             RuneVault r = new RuneVault(Integer.parseInt(f[0]), Stage.valueOf(f[1]), Integer.parseInt(f[2]),
                     Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]), Integer.parseInt(f[6]));
-            if (r.map < 0 || r.map >= MAPS || r.mistakes < 0 || r.mistakes > 999 || !save.equals(r.encode())) return start();
+            if (r.map < 0 || r.map > LAST_MAP || r.mistakes < 0 || r.mistakes > 999 || !save.equals(r.encode())) return start();
             int n = r.values().length;
             if (r.first < -1 || r.first >= n || r.second < -1 || r.second >= n || r.cursor < 0 || r.cursor >= n
                     || r.lastMiss < 0 || r.lastMiss > 9 || (r.second >= 0 && (r.first < 0 || r.first == r.second))) return start();
             boolean valid = switch (r.stage) {
-                case PAIR -> r.cursor == 0 && r.sum() != 10;
-                case RACE -> r.cursor == 0 && r.sum() == 10;
+                case PAIR -> r.cursor == 0 && r.sum() != r.target();
+                case RACE -> r.cursor == 0 && r.sum() == r.target();
                 case DARK -> r.cursor == 0 && r.first < 0;
                 case SLATE -> r.cursor < PRACTICE && r.first < 0;
                 case READY -> r.cursor == PRACTICE && r.first < 0;
-                case CARGO -> r.first < 0;
-                case PICKUP -> r.first < 0 && r.noted(r.target() - r.current()) >= 0
+                case CARGO -> r.first < 0 && r.beforeMatch();
+                case PICKUP -> r.first < 0 && r.beforeMatch() && r.noted(r.target() - r.current()) >= 0
                         && r.lastMiss <= r.cursor + 1;
                 case OPEN, CLEAR -> r.first < r.second && r.second == r.cursor && r.sum() == r.target();
             };
