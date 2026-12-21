@@ -18,7 +18,13 @@ import java.nio.file.StandardCopyOption
 import javax.net.ssl.HttpsURLConnection
 
 data class AppVersion(val code: Long, val name: String)
-data class Release(val version: AppVersion, val apk: URI, val sha256: String)
+data class Release(
+    val version: AppVersion,
+    val apk: URI,
+    val sha256: String,
+    val sizeBytes: Long? = null,
+    val notes: String = "",
+)
 
 sealed interface UpdateCheck {
     data object ChannelOff : UpdateCheck
@@ -30,10 +36,13 @@ sealed interface UpdateCheck {
 class Updater(context: Context, private val feedUrl: String) {
     private val app = context.applicationContext
     @Suppress("DEPRECATION")
-    val installed: AppVersion = app.packageManager.getPackageInfo(app.packageName, 0).let {
+    private val packageInfo = app.packageManager.getPackageInfo(app.packageName, 0)
+    val installed = packageInfo.let {
         AppVersion(it.longVersionCode, it.versionName.orEmpty())
     }
 
+    val wasUpdated get() = packageInfo.lastUpdateTime > packageInfo.firstInstallTime ||
+        pending.getLong("code", 0) == installed.code
     val supportsLogin get() = feedUrl == OFFICIAL_FEED
 
     fun check(login: UpdateLogin? = null): UpdateCheck {
@@ -51,7 +60,10 @@ class Updater(context: Context, private val feedUrl: String) {
         if (version.code <= installed.code) return UpdateCheck.Current
         val hash = json.getString("sha256")
         require(hash.matches(Regex("[a-fA-F0-9]{64}"))) { "版本資訊缺少有效的 SHA-256" }
-        return UpdateCheck.Available(Release(version, resolveApk(feed, json.getString("apkUrl")), hash))
+        return UpdateCheck.Available(Release(
+            version, resolveApk(feed, json.getString("apkUrl")), hash,
+            releaseSize(json.opt("sizeBytes")), releaseNotes(json.opt("releaseNotes"))
+        ))
     }
 
     private val pending = app.getSharedPreferences("archduel_pending_update", Context.MODE_PRIVATE)
@@ -88,7 +100,7 @@ class Updater(context: Context, private val feedUrl: String) {
         }
     }
 
-    fun download(release: Release, login: UpdateLogin? = null, progress: (Int) -> Unit = {}): File {
+    fun download(release: Release, login: UpdateLogin? = null, progress: (DownloadProgress) -> Unit = {}): File {
         val directory = File(app.cacheDir, "updates")
         val verified = File(directory, "verified")
         if (!verified.isDirectory && !verified.mkdirs()) throw IOException("無法建立下載目錄")
@@ -97,17 +109,18 @@ class Updater(context: Context, private val feedUrl: String) {
             val target = resolveApk(URI.create(feedUrl), release.apk.toString())
             read(target, login) { input, size ->
                 require(size <= APK_LIMIT) { "更新檔案超過大小限制" }
+                val total = release.sizeBytes ?: size.takeIf { it > 0 }
                 var last = -1
                 temp.outputStream().use { out ->
                     copyVerified(input, out, release.sha256, APK_LIMIT) { bytes ->
-                        if (size > 0) {
-                            val percent = (bytes * 100 / size).coerceAtMost(100).toInt()
-                            if (percent != last) progress(percent)
-                            last = percent
-                        }
+                        val update = DownloadProgress(bytes, total)
+                        val step = update.percent ?: (bytes / (256 * 1024)).toInt()
+                        if (step != last) progress(update)
+                        last = step
                     }
                 }
             }
+            require(release.sizeBytes == null || temp.length() == release.sizeBytes) { "更新檔案大小不符，請重新檢查更新。" }
             verifyPackage(temp, release.version)
             val file = verifiedFile(release.version.code)
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

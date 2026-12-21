@@ -43,6 +43,7 @@ internal fun RuneWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen) 
         Stage.PAIR, Stage.RACE -> "石門"
         Stage.CARGO, Stage.PICKUP, Stage.CLEAR -> when {
             !run.challenge() -> "貨梯練習"
+            run.assisted() -> "貨梯提示練習"
             run.mistakes() > 0 -> "貨梯補練"
             else -> "獨立挑戰"
         }
@@ -51,7 +52,7 @@ internal fun RuneWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen) 
     key(stage) {
         QuestLayout(split, "雙石地城  ·  $room", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
             WorldScene(WorldRegion.RUINS, Modifier.fillMaxWidth().height(if (asking) 104.dp else 137.dp),
-                trophy = openGate, action = run)
+                trophy = openGate, action = run, motion = feedback.motion)
             when (stage) {
                 Stage.PAIR -> Text("點兩顆石頭，能量剛好湊到 ${run.target()} 就能開門。",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -90,15 +91,20 @@ internal fun RuneWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen) 
                 Stage.CLEAR -> {
                     Text(when {
                         run.independent() -> "✓ 獨立通過　每次都查對，也搬對了箱子"
+                        run.assisted() -> "✓ 提示練習完成。換一組貨物，試著自己查表和搬運。"
                         !run.challenge() -> "練習完成。挑戰新貨梯，查表和搬運一次全對就能獨立通過。"
                         else -> "這次修正了 ${run.mistakes()} 次。可以直接換一組貨物再挑戰。"
                     }, color = violet, fontWeight = FontWeight.Bold)
                     Text("這就是 Two Sum。逐對比較，100 筆最多試 4,950 對。用表格記位置，每筆查一次，平均時間 O(n)，額外空間 O(n)。")
+                    if (run.independent()) Text("下一站推薦試煉塔 2F，用查表的思路解新題。")
                     TextButton({ change(run.replay()) }) { Text("換一組石頭再闖・從石門開始") }
                     TextButton({ open(ChapterScreen.TOWER) }) { Text("前往演算法試煉塔") }
                 }
             }
         }, footer = {
+            NextMove(run.guide(), violet, run.challenge() && !run.assisted() && run.mistakes() == 0) {
+                book.saveWorld(world, run.help().encode(), false)
+            }
             when (stage) {
                 Stage.PAIR -> {
                     Text("兩顆要來自不同位置。點同一顆可取消。", color = Muted,
@@ -108,7 +114,7 @@ internal fun RuneWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen) 
                 Stage.PICKUP -> Text("點一個箱號，把搭檔搬上貨梯。", color = Muted,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp))
                 Stage.SLATE, Stage.CARGO -> Text(if (run.challenge())
-                    (if (run.mistakes() > 0) "繼續練完這趟，再換新題挑戰。" else "每步都查對，再搬對箱號，就能獨立通過。")
+                    (if (run.mistakes() > 0 || run.assisted()) "繼續練完這趟，再換新題挑戰。" else "每步都查對，再搬對箱號，就能獨立通過。")
                     else "每格上方是要查的數字，下方是之前出現的位置。", color = Muted,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp))
                 else -> WorldButton(when (stage) {
@@ -134,7 +140,7 @@ private fun CargoLift(run: RuneVault, load: (Int) -> Unit) {
     val miss = run.lastMiss()
     val weights = run.values()
     val reason = when (miss) {
-        0 -> if (run.challenge()) "第 $hand 箱已在貨梯上。請選另一箱。"
+        0 -> if (run.challenge() && !run.assisted()) "第 $hand 箱已在貨梯上。請選另一箱。"
             else "第 $hand 箱已在貨梯上。石板有你要的重量，照著上面的箱號搬另一箱。"
         hand -> "第 $hand 箱已經在貨梯上。同一箱不能搬兩次，找另一個位置。"
         else -> "第 $miss 箱重 ${weights[miss-1]} 公斤，加上手上的 ${run.current()} 公斤，合計 ${weights[miss-1]+run.current()} 公斤，目標 ${run.target()} 公斤。再找一次。"

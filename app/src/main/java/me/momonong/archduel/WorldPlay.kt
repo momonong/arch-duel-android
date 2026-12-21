@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import me.momonong.archduel.engine.FlowerMill
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,9 +70,20 @@ internal fun WorldPortal(region: WorldRegion, book: CaseBook, enter: () -> Unit)
 
 internal enum class Cue { TAP, HIT, MISS, WIN }
 
+// Identity distinguishes repeated attempts, even two taps on the same wrong answer.
+internal class WorldMotion(val cue: Cue, val flower: FlowerMill.Item?)
+internal class WorldFeedback(private val play: (Cue) -> Unit) {
+    var motion by mutableStateOf<WorldMotion?>(null)
+        private set
+    operator fun invoke(cue: Cue, flower: FlowerMill.Item? = null) {
+        motion = WorldMotion(cue, flower)
+        play(cue)
+    }
+}
+
 @Composable
-internal fun worldFeedback(book: CaseBook): (Cue) -> Unit {
-    val vibrate = rememberFeedback()
+internal fun worldFeedback(book: CaseBook): WorldFeedback {
+    val haptic = LocalHapticFeedback.current
     val audible = book["settings.worldSounds"] == "on"
     var tones by remember { mutableStateOf<ToneGenerator?>(null) }
     DisposableEffect(audible) {
@@ -81,13 +96,51 @@ internal fun worldFeedback(book: CaseBook): (Cue) -> Unit {
         tones = player
         onDispose { player?.release() }
     }
-    return { cue ->
-        vibrate(cue == Cue.WIN || cue == Cue.HIT)
+    val play by rememberUpdatedState<(Cue) -> Unit> { cue ->
+        haptic.performHapticFeedback(when (cue) {
+            Cue.TAP -> HapticFeedbackType.TextHandleMove
+            Cue.HIT -> HapticFeedbackType.Confirm
+            Cue.MISS -> HapticFeedbackType.Reject
+            Cue.WIN -> HapticFeedbackType.LongPress
+        })
         when (cue) {
             Cue.WIN -> tones?.startTone(ToneGenerator.TONE_PROP_ACK, 240)
             Cue.MISS -> tones?.startTone(ToneGenerator.TONE_PROP_NACK, 115)
             Cue.HIT -> tones?.startTone(ToneGenerator.TONE_PROP_BEEP2, 100)
             Cue.TAP -> tones?.startTone(ToneGenerator.TONE_PROP_BEEP, 45)
+        }
+    }
+    return remember { WorldFeedback { play(it) } }
+}
+
+@Composable
+internal fun NextMove(guide: WorldGuide?, accent: Color, independent: Boolean = false,
+                      assisted: () -> Unit = {}) {
+    if (guide == null) return
+    var step by rememberSaveable(guide.task) { mutableIntStateOf(0) }
+    val confirm = step == -1
+    Surface(color = Panel, shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(when (step) {
+                    -1 -> "看提示後，這次改為練習。已得星章會保留。"
+                    1 -> "提示 1　${guide.first}"
+                    2 -> "提示 2　${guide.second}"
+                    else -> "▸  ${guide.task}"
+                }, Modifier.weight(1f).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (confirm) Amber else Paper, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold)
+                if (!confirm) TextButton(onClick = {
+                    step = when (step) { 0 -> if (independent) -1 else 1; 1 -> 2; else -> 0 }
+                }) {
+                    Text(when (step) { 1 -> "再提示"; 2 -> "收起"; else -> "給我提示" }, color = accent)
+                }
+            }
+            if (confirm) Row(Modifier.align(Alignment.End)) {
+                TextButton({ step = 0 }) { Text("先自己試") }
+                TextButton({ step = 1; assisted() }) { Text("改為練習看提示", color = accent) }
+            }
         }
     }
 }

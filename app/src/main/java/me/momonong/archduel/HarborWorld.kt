@@ -32,11 +32,13 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
     val selected = units.coerceIn(0, MAX_UNITS)
     val quote = game.preview(selected)
     val storm = game.downside() >= 18
-    var showGuide by rememberSaveable(turn) { mutableStateOf(game.week() == 0 && game.day() < 3) }
-    val calculator = if (game.challenge()) game.assisted() else showGuide
+    var calculator by rememberSaveable(turn) {
+        mutableStateOf(game.week() == 0 && game.day() < 3 || game.challenge() && game.assisted())
+    }
+    val independent = game.challenge() && !game.assisted()
     val mode = when {
         !game.challenge() -> "練習"
-        game.assisted() -> "試算練習"
+        game.assisted() -> "輔助練習"
         else -> "獨立挑戰"
     }
     fun change(next: PortFund) {
@@ -53,7 +55,7 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
         QuestLayout(split, "港口五日市  ·  $mode ${game.week() + 1}", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
             WorldScene(WorldRegion.MARKET, Modifier.fillMaxWidth().height(125.dp), game.success(),
                 action = selected, crates = if (game.done()) 0 else trade?.units() ?: selected,
-                storm = storm && !game.done())
+                storm = storm && !game.done(), motion = feedback.motion)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (game.done()) "本週結餘" else "第 ${game.day() + 1} / $DAYS 天　${if (trade == null) "開市" else "收盤"}",
@@ -87,8 +89,9 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                     } else if (!calculator) {
                         if (!game.challenge()) Text("每份可能虧掉的金額，記得把兩次手續費算進去。", style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = {
-                            if (game.challenge()) change(game.help()) else showGuide = true
-                        }) { Text(if (game.challenge()) "看風險試算・本週改為練習" else "打開風險試算") }
+                            if (independent) change(game.help())
+                            calculator = true
+                        }) { Text(if (independent) "看風險試算・本週改為練習" else "打開風險試算") }
                     }
                 }
                 else -> {
@@ -119,6 +122,7 @@ internal fun HarborWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                 }
             }
         }, footer = {
+            NextMove(game.guide(), port, independent && trade == null) { change(game.help()) }
             when {
                 game.done() -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorldButton("重跑練習", Muted, Modifier.weight(1f)) { change(game.retry()) }
@@ -190,8 +194,8 @@ private fun WeekReport(game: PortFund) {
     val advice = when {
         game.breaches() > 0 -> "回看紅點。就算收盤上漲，接單時也得算進可能跌掉的錢和費用。"
         !game.success() -> "只留現金交不了貨。試著把份數分散到每份風險低的日子。"
-        game.independent() -> "你在新行情下自己調整份數。每天都保留了薪水，也交足了船票。"
-        else -> "新的一週風浪會換日子。換週後不開試算、交足船票並天天保住薪水，就算獨立通過。"
+        game.independent() -> "你依風險預算調整份數，交足船票也保住薪水。推薦接著玩 M1.1，判讀賣壓。"
+        else -> "你學會了在下單前預留薪資。換週後試著不用提示或試算，在不同風浪下交足船票。"
     }
     Dispatch(headline, "本週淨額 ${signed(game.cash() - CAPITAL)} 金。$advice", if (game.success()) Mint else Coral)
     LedgerRow("日", "份數", "淨額", "最壞餘額", "薪水", Muted)
