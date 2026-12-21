@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">ArchDuel</string>
+    <string name="release_notes">三個副本都會指出下一步，卡住時可分兩次看提示。\n分花、裝船和配重都有動作回饋，過關後會說明學到了什麼。\n更新前可看內容和檔案大小，記住登入後可開啟新版提醒。</string>
     <style name="Theme.ArchDuel" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F4E8CC</item>
         <item name="android:fontFamily">sans</item>

@@ -7,6 +7,26 @@ import org.junit.Test
 
 class UpdatePolicyTest {
     private val feed = URI("https://momonong.me/archduel/version.json")
+    @Test fun optionalReleaseDetailsSupportTheOldManifestAndBoundUntrustedText() {
+        assertNull(releaseSize(null))
+        assertEquals(32L, releaseSize(32))
+        assertEquals(APK_LIMIT, releaseSize(APK_LIMIT))
+        listOf(0, -1, APK_LIMIT + 1, 2.4, "13").forEach {
+            assertThrows(IllegalArgumentException::class.java) { releaseSize(it) }
+        }
+        assertEquals("", releaseNotes(null))
+        assertEquals("查表\n出貨", releaseNotes("  查表\n\n 出貨 "))
+        assertTrue(releaseNotes("長".repeat(900)).length <= 480)
+    }
+
+    @Test fun progressUsesBytesAndNeverInventsAPercentage() {
+        assertNull(DownloadProgress(32000, null).percent)
+        assertEquals(0, DownloadProgress(0, 1024).percent)
+        assertEquals(50, DownloadProgress(512, 1024).percent)
+        assertEquals(100, DownloadProgress(APK_LIMIT, APK_LIMIT).percent)
+        assertTrue(DownloadProgress(1023, 1024).percent!! < 100)
+    }
+
     @Test fun resolvesSameOriginApkAndRejectsUnsafeLinks() {
         assertEquals("https://momonong.me/archduel/build.apk", resolveApk(feed, "build.apk").toString())
         listOf("http://momonong.me/app.apk", "https://elsewhere.example/app.apk",

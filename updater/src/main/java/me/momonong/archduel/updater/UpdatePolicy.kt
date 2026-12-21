@@ -7,6 +7,24 @@ import java.net.URI
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 
+internal fun releaseSize(value: Any?): Long? {
+    if (value == null) return null
+    require(value is Int || value is Long) { "更新檔案大小無效" }
+    return (value as Number).toLong().also {
+        require(it in 1..APK_LIMIT) { "更新檔案大小無效" }
+    }
+}
+
+internal fun releaseNotes(value: Any?): String = (value as? String).orEmpty()
+    .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+    .joinToString("\n").take(480)
+
+data class DownloadProgress(val received: Long, val total: Long?) {
+    val percent: Int? get() = total?.takeIf { it > 0 }?.let {
+        (received.coerceIn(0, it) * 100 / it).toInt()
+    }
+}
+
 internal fun checkedHttps(uri: URI): URI {
     require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
         && uri.userInfo == null && uri.fragment == null && (uri.port == -1 || uri.port in 1..65535)) {

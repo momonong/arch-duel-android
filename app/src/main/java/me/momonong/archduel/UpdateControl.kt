@@ -1,6 +1,10 @@
 package me.momonong.archduel
 
-import android.app.Application
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.util.Locale
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.content.ActivityNotFoundException
@@ -38,6 +42,7 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
     sounds: Boolean, setSounds: (Boolean) -> Unit,
     highlightSettings: Boolean, onSettingsOpened: () -> Unit, startDrill: () -> Unit, replayTutorial: () -> Unit) {
     val state = model.state
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { model.onForeground() }
     val ctx = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
     var installNote by rememberSaveable { mutableStateOf<String?>(null) }
@@ -72,13 +77,16 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
         }
     }
     Box {
-        IconButton(onClick = { open = true; onSettingsOpened() }, modifier = Modifier.size(48.dp),
+        IconButton(onClick = { open = true; onSettingsOpened() }, modifier = Modifier.size(48.dp).semantics {
+                if (model.hasUpdate) stateDescription = "有新版"
+            },
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = if (highlightSettings) Mint else Color.Transparent,
                 contentColor = if (highlightSettings) Panel else Paper,
             )) {
             Icon(painterResource(R.drawable.ic_settings), contentDescription = "設定")
         }
+        if (model.hasUpdate) Badge(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp), containerColor = Coral)
         DropdownMenu(open, { open = false }, modifier = Modifier.width(264.dp).pointerInput(Unit) { detectTapGestures { open = false } }, containerColor = PanelRaised) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,6 +113,7 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                 Text("版本更新", color = Paper, style = MaterialTheme.typography.titleMedium)
                 Text("已安裝 ${model.updater.installed.name}", color = Muted,
                     style = MaterialTheme.typography.labelLarge)
+                if (model.hasUpdate) Text("有新版可安裝", color = Mint, fontWeight = FontWeight.Bold)
                 Button(onClick = {
                     open = false
                     installNote = null
@@ -116,8 +125,14 @@ internal fun UpdateControl(model: UpdateViewModel, vibration: Boolean, setVibrat
                         else -> model.updater.pendingVersion?.let { "繼續安裝 ${it.name}" } ?: "檢查更新"
                     })
                 }
-                if (model.remembered) TextButton(onClick = model::forget, enabled = !model.busy) {
-                    Text("清除更新登入")
+                if (model.remembered) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(model.automatic, role = Role.Switch, onValueChange = model::setAutomatic),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("自動檢查新版", Modifier.weight(1f), color = Paper)
+                        Switch(checked = model.automatic, onCheckedChange = null)
+                    }
+                    TextButton(onClick = model::forget, enabled = !model.busy) { Text("清除更新登入") }
                 }
             }
         }
@@ -139,23 +154,24 @@ private fun UpdateDialog(model: UpdateViewModel, installNote: String?, install: 
                 Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = Panel) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("ArchDuel 更新", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(if (state == UpdateState.Updated) "更新完成" else "ArchDuel 更新", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                         Text("已安裝 ${model.updater.installed.name}", color = Muted)
                         HorizontalDivider(color = Line)
                         if (state is UpdateState.Login) {
                             LoginFields(state, model::login)
                         } else {
                             val message = when (state) {
+                                UpdateState.Updated -> "這次更新了什麼？"
                                 UpdateState.Idle -> "已清除更新登入。"
                                 UpdateState.Checking -> "正在檢查更新…"
                                 UpdateState.Verifying -> "正在重新驗證下載檔…"
                                 UpdateState.ChannelOff -> "更新通道尚未啟用，可繼續離線遊玩。"
                                 UpdateState.Current -> "目前已是最新版本。"
                                 is UpdateState.Found -> "有新版本 ${state.release.version.name} 可以下載。"
-                                is UpdateState.Fetching -> when (state.percent) {
+                                is UpdateState.Fetching -> when (val percent = state.progress?.percent) {
                                     100 -> "正在驗證更新檔…"
                                     null -> "正在下載 ${state.release.version.name}…"
-                                    else -> "下載 ${state.release.version.name}　${state.percent}%"
+                                    else -> "下載 ${state.release.version.name}　$percent%"
                                 }
                                 is UpdateState.Ready -> installNote ?: "${state.version} 已通過驗證。請在 Android 系統畫面確認安裝。"
                                 is UpdateState.Error -> state.reason
@@ -163,9 +179,23 @@ private fun UpdateDialog(model: UpdateViewModel, installNote: String?, install: 
                             }
                             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 color = if (state is UpdateState.Error) Coral else Paper)
-                            if (state is UpdateState.Fetching && state.percent != null) {
-                                LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                            when (state) {
+                                UpdateState.Updated, UpdateState.Current -> Notes(stringResource(R.string.release_notes))
+                                is UpdateState.Found -> {
+                                    state.release.sizeBytes?.let { Text("下載大小　${fileSize(it)}", color = Mint) }
+                                    Notes(state.release.notes)
+                                }
+                                else -> Unit
+                            }
+                            val progress = (state as? UpdateState.Fetching)?.progress
+                            val percent = progress?.percent
+                            if (percent != null) {
+                                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
                             } else if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (progress != null) {
+                                val total = progress.total?.let { " / ${fileSize(it)}" }.orEmpty()
+                                Text("已下載 ${fileSize(progress.received)}$total", color = Muted)
+                            }
                             model.notice?.let { Text(it, color = Coral, style = MaterialTheme.typography.bodyMedium) }
                             when (state) {
                                 is UpdateState.Found -> Button(model::download, Modifier.fillMaxWidth()) { Text("下載更新") }
@@ -177,12 +207,26 @@ private fun UpdateDialog(model: UpdateViewModel, installNote: String?, install: 
                                 else -> Unit
                             }
                         }
-                        TextButton(onClick = model::dismiss, modifier = Modifier.align(Alignment.End)) {
+                        if (state == UpdateState.Updated) {
+                            Button(model::dismiss, Modifier.fillMaxWidth()) { Text("繼續遊戲") }
+                        } else TextButton(onClick = model::dismiss, modifier = Modifier.align(Alignment.End)) {
                             Text(if (state == UpdateState.Current || state == UpdateState.ChannelOff) "完成" else "稍後再說")
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+private fun fileSize(bytes: Long) = String.format(Locale.ROOT, "%.1f MB", bytes / 1_000_000.0)
+
+@Composable
+private fun Notes(notes: String) {
+    for (line in notes.lines().filter { it.isNotBlank() }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("•", color = Mint)
+            Text(line, color = Paper, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

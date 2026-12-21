@@ -49,13 +49,13 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
     val lens = m.lens()
     val feedback = worldFeedback(book)
     fun move(next: FlowerMill) {
-        if (next == m) return
+        if (next == m && !next.missed()) return
         feedback(when {
             next.missed() || next.stage() == Stage.REPORT && !next.passed() -> Cue.MISS
             next.passed() -> Cue.WIN
             next.sorted() > m.sorted() -> Cue.HIT
             else -> Cue.TAP
-        })
+        }, if (sort) m.example(m.sorted()) else null)
         book.saveWorld(world, next.encode(), next.complete())
     }
     val title = if (honey) "蜂蜜急件" else "清晨花束"
@@ -70,7 +70,7 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
     }
     key(honey, sort, report) {
         QuestLayout(split, "花房自動線  ·  $title", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
-            WorldScene(WorldRegion.CAMP, Modifier.fillMaxWidth().height(144.dp), m.passed(), m to inspected, item, honey)
+            WorldScene(WorldRegion.CAMP, Modifier.fillMaxWidth().height(144.dp), m.passed(), m to inspected, item, honey, motion = feedback.motion)
             if (sort) {
                 Text("訂單 01　分好六朵花，讓小銅接班", fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -145,7 +145,7 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                         if (honey) "瓶型會換，淨重仍決定規格。模型用來判斷的線索叫特徵。換批次時，要檢查這條線索還在不在、還準不準。"
                         else "小銅從你分好的花束學規則，這叫監督式學習。舊貨箱色剛好跟花瓣長短一致，換包裝後，只看箱色便會送錯。")
                     if (honey) {
-                        Text("下一單由你自己驗貨。找出舊機器會送錯的那一件，再換感測器。")
+                        Text("學會了辨認可靠的特徵。下一單試著攔下舊機器會送錯的貨。")
                         TextButton({ move(FlowerMill.start()) }) { Text("再接一輪訂單") }
                         TextButton({ book.openBaseline(open) }) { Text("進入 AI 1.1・消失的準確率") }
                     }
@@ -169,6 +169,7 @@ internal fun FlowerWorld(split: PaneSplit?, book: CaseBook, open: (ChapterScreen
                 }
             }
         }, footer = {
+            NextMove(m.guide(), Mint)
             if (sort) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorldButton("A  短瓣・胸花", Mint, Modifier.weight(1f)) { move(m.sort(0)) }
@@ -214,7 +215,7 @@ private fun AuditPlay(split: PaneSplit?, book: CaseBook, audit: MillAudit, open:
     fun move(next: MillAudit) {
         if (next == audit) return
         feedback(when {
-            next.independent() -> Cue.WIN
+            next.correct() -> Cue.WIN
             next.submitted() -> Cue.MISS
             else -> Cue.TAP
         })
@@ -223,7 +224,7 @@ private fun AuditPlay(split: PaneSplit?, book: CaseBook, audit: MillAudit, open:
     key(audit.id(), sent) {
         QuestLayout(split, "花房驗貨  ·  訂單 ${audit.id()}", { open(ChapterScreen.LOBBY) }, "大廳", scene = {
             val item = audit.parcel(if (sent) audit.wrongParcel() else selected.coerceAtLeast(0))
-            WorldScene(WorldRegion.CAMP, Modifier.fillMaxWidth().height(106.dp), audit.independent(), audit, item, true)
+            WorldScene(WorldRegion.CAMP, Modifier.fillMaxWidth().height(106.dp), audit.correct(), audit, item, true, motion = feedback.motion)
             Dispatch("客戶要求　${audit.order().route()}", "舊機器　${old.route()}。舊貨都能分對，這批換了包裝。")
             if (!sent) {
                 Text("① 哪一件會被舊機器送錯？", fontWeight = FontWeight.Bold)
@@ -253,7 +254,7 @@ private fun AuditPlay(split: PaneSplit?, book: CaseBook, audit: MillAudit, open:
                         }
                     }
                 }
-                Text("兩項都判斷正確就算獨立通過。送出前都能改。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(if (audit.assisted()) "提示練習中。換一批可以再挑戰獨立通過。" else "兩項都判斷正確就算獨立通過。送出前都能改。", color = Muted, style = MaterialTheme.typography.bodyMedium)
             } else {
                 val wrong = audit.wrongParcel()
                 val mismatch = audit.parcel(wrong)
@@ -262,16 +263,22 @@ private fun AuditPlay(split: PaneSplit?, book: CaseBook, audit: MillAudit, open:
                 val reason = if (sensor == Lens.STAMP) "分箱後才有驗收章，產線停住了。" else
                     "用${sensor.label(true)}分對 ${audit.hits(sensor)} / ${MillAudit.SIZE} 件。"
                 val result = if (selected == wrong) "攔對了" else "漏掉了"
-                Dispatch(if (audit.independent()) "✓ 獨立通過　整批送達" else "驗貨結果　換一批再試",
+                Dispatch(when {
+                    audit.independent() -> "✓ 獨立通過　整批送達"
+                    audit.correct() -> "✓ 提示練習完成　整批送達"
+                    else -> "驗貨結果　換一批再試"
+                },
                     "$result！第 ${wrong+1} 件的${old.label(true)}是「$clue」，舊機器送去 ${bin(mismatch.reading(old, true))}。" +
                         "客戶看${audit.order().label(true)}，這件是「$actual」，應送 ${bin(mismatch.label())}。\n$reason",
-                    if (audit.independent()) Mint else Coral)
+                    if (audit.correct()) Mint else Coral)
+                if (audit.correct()) Text(if (audit.independent()) "你用新貨驗證了舊規則。推薦接著查 AI 1.1 的資料洩漏。" else "你找出了失準的線索。換一批試著自己驗貨。")
                 TextButton({ book.openBaseline(open) }) { Text("進入 AI 1.1・消失的準確率") }
                 TextButton({
                     book.putAll(AUDIT_HISTORY to audit.encode(), "world.${world.id}.run" to FlowerMill.start().encode())
                 }) { Text("回花房重練分貨") }
             }
         }, footer = {
+            NextMove(audit.guide(), Mint, independent = !audit.assisted()) { move(audit.help()) }
             if (sent) WorldButton("換一批・獨立挑戰", Mint) { move(audit.next()) }
             else WorldButton(when {
                 selected < 0 -> "先點選要攔下的貨"

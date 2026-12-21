@@ -6,7 +6,14 @@ import java.util.Random;
 
 /** Each lookup reads only earlier positions. Replaying the same map reconstructs
  * the tablet from its prefix, so a save cannot reveal any later stones. */
-public record RuneVault(int map, Stage stage, int first, int second, int cursor, int lastMiss, int mistakes) {
+public record RuneVault(int map, Stage stage, int first, int second, int cursor, int lastMiss, int mistakes, boolean assisted) {
+    private RuneVault(int map, Stage stage, int first, int second, int cursor, int lastMiss, int mistakes) {
+        this(map, stage, first, second, cursor, lastMiss, mistakes, false);
+    }
+    public RuneVault help() {
+        if (!challenge() || stage == Stage.CLEAR || assisted) return this;
+        return new RuneVault(map, stage, first, second, cursor, lastMiss, mistakes, true);
+    }
     public enum Stage { PAIR, RACE, DARK, SLATE, READY, OPEN, CARGO, PICKUP, CLEAR }
     public static final int LIMIT = 150, STONES = 100, PRACTICE = 4;
     // Keep the six original ids byte-compatible with 0.10.0 saves.
@@ -26,7 +33,7 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
         return new RuneVault(nextMap(), Stage.CARGO, -1, -1, 0, 0, 0);
     }
     public boolean challenge() { return cargo() && map >= FIRST_GENERATED; }
-    public boolean independent() { return challenge() && stage == Stage.CLEAR && mistakes == 0; }
+    public boolean independent() { return challenge() && stage == Stage.CLEAR && mistakes == 0 && !assisted; }
     public boolean cargo() { return stage == Stage.CARGO || stage == Stage.PICKUP || stage == Stage.CLEAR; }
     public int target() {
         if (map < FIRST_GENERATED) return cargo() ? 12 : 10;
@@ -114,21 +121,21 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
     public RuneVault ask(int key) {
         if ((stage != Stage.SLATE && stage != Stage.CARGO) || key < 1 || key > 9) return this;
         int[] items = values();
-        if (key + items[cursor] != target()) return new RuneVault(map, stage, -1, -1, cursor, key, penalty());
+        if (key + items[cursor] != target()) return new RuneVault(map, stage, -1, -1, cursor, key, penalty(), assisted);
         Integer match = tablet(items).get(key);
         if (match != null) {
-            if (cargo()) return new RuneVault(map, Stage.PICKUP, -1, -1, cursor, 0, mistakes);
+            if (cargo()) return new RuneVault(map, Stage.PICKUP, -1, -1, cursor, 0, mistakes, assisted);
             return new RuneVault(map, Stage.OPEN, match, cursor, cursor, 0, mistakes);
         }
         Stage next = !cargo() && cursor + 1 == PRACTICE ? Stage.READY : stage;
-        return new RuneVault(map, next, -1, -1, cursor + 1, 0, mistakes);
+        return new RuneVault(map, next, -1, -1, cursor + 1, 0, mistakes, assisted);
     }
     // The lift accepts positions. A matching weight alone cannot identify a second box.
     public RuneVault load(int index) {
         if (stage != Stage.PICKUP || index < 0 || index > cursor) return this;
         if (index == cursor || values()[index] + current() != target())
-            return new RuneVault(map, stage, -1, -1, cursor, index + 1, penalty());
-        return new RuneVault(map, Stage.CLEAR, index, cursor, cursor, 0, mistakes);
+            return new RuneVault(map, stage, -1, -1, cursor, index + 1, penalty(), assisted);
+        return new RuneVault(map, Stage.CLEAR, index, cursor, cursor, 0, mistakes, assisted);
     }
 
     private RuneVault race() {
@@ -177,15 +184,16 @@ public record RuneVault(int map, Stage stage, int first, int second, int cursor,
     }
 
     public String encode() {
-        return map + "," + stage.name() + "," + first + "," + second + "," + cursor + "," + lastMiss + "," + mistakes;
+        return map + "," + stage.name() + "," + first + "," + second + "," + cursor + "," + lastMiss + "," + mistakes + (assisted ? ",H" : "");
     }
     public static RuneVault restore(String save) {
         if (save == null || save.length() > 40) return start();
         String[] f = save.split(",", -1);
-        if (f.length != 7) return start();
+        if (f.length != 7 && f.length != 8) return start();
         try {
             RuneVault r = new RuneVault(Integer.parseInt(f[0]), Stage.valueOf(f[1]), Integer.parseInt(f[2]),
-                    Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]), Integer.parseInt(f[6]));
+                    Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]), Integer.parseInt(f[6]), f.length == 8);
+            if (r.assisted && !r.challenge()) return start();
             if (r.map < 0 || r.map > LAST_MAP || r.mistakes < 0 || r.mistakes > 999 || !save.equals(r.encode())) return start();
             int n = r.values().length;
             if (r.first < -1 || r.first >= n || r.second < -1 || r.second >= n || r.cursor < 0 || r.cursor >= n
