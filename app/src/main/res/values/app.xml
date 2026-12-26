@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">ArchDuel</string>
-    <string name="release_notes">三個副本都會指出下一步，卡住時可分兩次看提示。\n分花、裝船和配重都有動作回饋，過關後會說明學到了什麼。\n更新前可看內容和檔案大小，記住登入後可開啟新版提醒。</string>
+    <string name="release_notes">新增 AI、投資、技術面試三條主線的第一章。\n跟著圖解操作，追查模型錯答、比較兩本帳、逐格推導配對。\n章末逐題驗收，答錯或看過提示會換題重練。保留原版遊戲與存檔。</string>
     <style name="Theme.ArchDuel" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F4E8CC</item>
         <item name="android:fontFamily">sans</item>
