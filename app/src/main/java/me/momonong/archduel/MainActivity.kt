@@ -65,9 +65,13 @@ class MainActivity : ComponentActivity() {
                     progress.selectExpedition(destination == ChapterScreen.EXPEDITION)
                 }
             }
-            BackHandler(enabled = drill.active || tutorial.active || navigation.screen != ChapterScreen.LOBBY) {
+            val legacy = book[STUDY_ROUTE] == LEGACY
+            val home = { book.put(STUDY_ROUTE, "") }
+            BackHandler(enabled = legacy || book[STUDY_ROUTE].isNotEmpty()) {
                 when {
+                    !legacy -> home()
                     drill.active -> drill.leave()
+                    !tutorial.active && navigation.screen == ChapterScreen.LOBBY -> home()
                     !tutorial.active -> open(ChapterScreen.LOBBY)
                     tutorial.step > 1 -> tutorial.previous()
                     else -> tutorial.skip()
@@ -79,20 +83,24 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 ArchDuelTheme {
                     GameFrame(hinge, modeControl = {
-                        if (!drill.active && !tutorial.active && navigation.screen != ChapterScreen.LOBBY && !navigation.screen.isWorld) {
+                        if (legacy && !drill.active && !tutorial.active && navigation.screen != ChapterScreen.LOBBY && !navigation.screen.isWorld) {
                             TextButton(onClick = { open(ChapterScreen.LOBBY) }) { Text("章節") }
+                        } else if (book[STUDY_ROUTE].isNotEmpty()) {
+                            TextButton(onClick = home) { Text("課程") }
                         }
                     }, updateControl = {
                         UpdateControl(updates, vibration,
                             setVibration = { book.put("settings.vibration", if (it) "on" else "off") },
                             sounds = book["settings.worldSounds"] == "on",
                             setSounds = { book.put("settings.worldSounds", if (it) "on" else "off") },
-                            highlightSettings = !drill.active && tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
-                            onSettingsOpened = { if (!drill.active) tutorial.markSettingsSeen() },
-                            startDrill = drill::enter,
-                            replayTutorial = { if (drill.active) drill.leave(); tutorial.start() })
+                            highlightSettings = legacy && !drill.active && tutorial.active && tutorial.step == 1 && !tutorial.progress.settingsSeen,
+                            onSettingsOpened = { if (legacy && !drill.active) tutorial.markSettingsSeen() },
+                            startDrill = { book.put(STUDY_ROUTE, LEGACY); drill.enter() },
+                            replayTutorial = { book.put(STUDY_ROUTE, LEGACY); if (drill.active) drill.leave(); tutorial.start() })
                     }) { split ->
-                        if (drill.active) {
+                        if (!legacy) {
+                            StudyDesk(split, book)
+                        } else if (drill.active) {
                             CampDrillScreen(split, drill, leave = drill::leave, finish = {
                                 drill.leave()
                                 if (tutorial.active) tutorial.skip()

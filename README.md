@@ -1,6 +1,22 @@
-# ArchDuel 0.9.0
+# ArchDuel
 
-ArchDuel 是可離線遊玩的原生 Android 戰術遊戲。大廳有 AI、投資與 DSA 三條路線，共 27 關。從「第 0 關・新手帶跑」學會選證據、分派工作與看結果，再接 AI 1.1「消失的準確率」。關卡內可按頂部「章節」返回地圖。各關分別保存線索、配置與結果。新玩家首次進入營地出貨教學，升級後會接續既有進度。
+ArchDuel 讓人透過可操作的圖解，學會設計 AI 系統、建立投資策略、準備外商技術面試。能獨立解釋、決策、驗證，換一個情境仍能做出來，才算掌握。
+
+## 從這裡接續課程設計
+
+**先讀[學習目標與課程總綱](docs/learning/README.md)。** 這是後續選課、設計互動和驗收學習成效的依據。舊版遊戲關卡可提供素材，歷史課綱的先修順序已調整。
+
+| 主線 | 開始學習 | 最後要能做的事 |
+| --- | --- | --- |
+| [AI 模型與系統](docs/learning/ai.md) | 從一次文件問答拆開現代模型。數學、統計與 ML 按需要補。 | 看懂架構、選型、定位失敗，量出改善和代價。 |
+| [投資與策略](docs/learning/investing.md) | 先算一筆交易賺在哪裡，再試寫[自己的策略](docs/learning/strategy.md)。 | 用當時資訊判斷買賣與部位，對照基準、成本和風險檢討成效。 |
+| [外商技術面試](docs/learning/interviews.md) | 從手推解題到動態規劃、一般及 ML 系統設計。 | 限時實作、測試、畫架構並回答英文追問。 |
+
+## 目前 Android 版本與課程範圍
+
+[程式版本](app/build.gradle.kts) **0.12.0** 先開放三條主線各自的第一章。打開 App，選「開始圖解」或「直接驗收」。窄螢幕可在圖解與作答間跳轉，展開時左右對照。各章可獨立接續。[操作、題數與計分規則](docs/learning/first-chapters.md) · [如何在 App 中更新](docs/in-app-updates.md)
+
+從課程頁底部「回到原版遊戲與存檔」可接著玩原本的[花房、港口、雙石副本](docs/content-design/worlds.md)與[其他關卡](docs/content-design/README.md)。原版第 0 關與星數保留，與課程驗收分開。按頂部「課程」切回新主線。
 
 用 Android 手機開啟[官方下載頁](https://momonong.me/archduel/)，或從 Momonong Home 首頁的「生活」分類進入。實際可下載的版本見[正式版本清單](https://momonong.me/archduel/version.json)。
 
@@ -93,6 +109,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 模組
 
+- 三條主線的 [ChapterProgress](engine/src/main/java/me/momonong/archduel/engine/ChapterProgress.java) 負責步驟、補考和獨立通過。三章各自提供題目、演算與圖示資料。[課程首頁](app/src/main/java/me/momonong/archduel/StudyDesk.kt) 以單獨的書籤保存每章進度，[教學畫面](app/src/main/java/me/momonong/archduel/LessonScreen.kt) 隨視窗尺寸調整操作區。
+
 - `engine/` 是純 Java 對戰引擎。整數運算處理行動、回合、歷史淨值高點與診斷，最大回撤以萬分點儲存。引擎測試會走遍所有可達的決策路徑。
 - `app/` 使用 Kotlin 與 Jetpack Compose Material 3，負責輸入、觸覺回饋、摺疊版面與本機存檔。主線存檔保留規則版本、決策序列與待選配置。升級前已儲存的 v0.1 對局按原四波、原交易費用及原數值走完，重開新局才啟用五波。副本另存步數序列與目前模式。
 - `updater/` 是獨立 Android library，讀取已安裝版本、檢查版本資訊、下載及校驗 APK，並將已驗證檔案交給 Android 安裝程式。
@@ -106,4 +124,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 gradle :app:assembleDebug -ParchduelUpdateFeed=https://momonong.me/archduel/version.json
 ```
 
-Android 更新依遞增的整數 `versionCode` 判斷。此版為 `0.9.0`，代碼為 `11`。從設定選擇「檢查更新」。正式站需要登入時，點「開啟登入下載頁」，以手機瀏覽器登入並下載 APK 後覆蓋安裝。若來源可直接讀取，更新器會在下載時核對 SHA-256、套件名稱與版本代碼，再交由 Android 系統確認安裝。
+Android 更新依遞增的整數 `versionCode` 判斷。0.12.0 的版本代碼為 15。在齒輪選「檢查更新」，依需要登入後就能在 App 內下載和核對檔案，再交給 Android 系統確認安裝。詳見[更新通道與存檔](docs/in-app-updates.md)。
